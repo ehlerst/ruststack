@@ -56,7 +56,7 @@ Both RustStack and AWS's official `aws/aws-emulator` are written in Rust, but th
 
 ## ⚡ Performance Highlights
 
-Automated in-memory performance rating built with **Rust 1.100.1** (LLVM 23.1.5, fat LTO, 10,000 iterations via `cargo run --release -p ruststack-benchmarks -- --service all --iterations 10000`):
+Automated in-memory performance rating built with **Rust 1.101.0** (LLVM 23.1.5, fat LTO, 10,000 iterations via `cargo run --release -p ruststack-benchmarks -- --service all --iterations 10000`):
 
 | Service | Operation | Payload / Batch | Throughput | p50 Latency | p95 Latency | Grade |
 |:---|:---|:---|---:|---:|---:|:---|
