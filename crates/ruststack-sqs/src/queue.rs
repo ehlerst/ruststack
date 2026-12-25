@@ -74,6 +74,7 @@ impl SqsEngine {
 
     const DEFAULT_URL_BASE: &str = "http://localhost:4566";
 
+    #[optimize(speed)]
     fn calculate_md5(data: &str) -> String {
         let mut hasher = Md5::new();
         hasher.update(data.as_bytes());
@@ -85,6 +86,7 @@ impl SqsEngine {
     /// name, then length + DataType, then transport type 1 = String /
     /// 2 = Binary, then length + value bytes). Returned by SendMessage /
     /// SendMessageBatch whenever the message carries attributes.
+    #[optimize(speed)]
     pub fn calculate_message_attributes_md5(
         attrs: &HashMap<String, MessageAttributeValue>,
     ) -> String {
@@ -126,6 +128,7 @@ impl SqsEngine {
         )
     }
 
+    #[optimize(speed)]
     pub fn resolve_queue_name(&self, queue_identifier: &str) -> String {
         // queue_identifier can be full URL or queue name or ARN (arn:aws:sqs:us-east-1:000000000000:my-queue)
         let clean = queue_identifier.trim_end_matches('/');
@@ -154,6 +157,7 @@ impl SqsEngine {
         Some((arn, max_count))
     }
 
+    #[optimize(speed)]
     fn process_expired_in_flight(&self, state: &mut QueueState) {
         let now = Instant::now();
         let mut expired_keys = Vec::new();

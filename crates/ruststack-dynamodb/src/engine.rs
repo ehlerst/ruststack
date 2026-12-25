@@ -32,6 +32,7 @@ impl DynamoDbEngine {
         )
     }
 
+    #[optimize(size)]
     #[allow(clippy::too_many_arguments)]
     pub fn create_table(
         &self,
@@ -79,6 +80,7 @@ impl DynamoDbEngine {
         Ok(desc)
     }
 
+    #[optimize(size)]
     pub fn delete_table(&self, table_name: &str) -> Result<TableDescription, RustStackError> {
         let (_, table_arc) = self.tables.remove(table_name).ok_or_else(|| {
             RustStackError::dynamodb_not_found(
@@ -116,6 +118,7 @@ impl DynamoDbEngine {
         list
     }
 
+    #[optimize(speed)]
     pub fn put_item(
         &self,
         table_name: &str,
@@ -154,6 +157,7 @@ impl DynamoDbEngine {
         table.put_item(item)
     }
 
+    #[optimize(speed)]
     pub fn get_item(
         &self,
         table_name: &str,
@@ -182,6 +186,7 @@ impl DynamoDbEngine {
         }
     }
 
+    #[optimize(speed)]
     pub fn delete_item(
         &self,
         table_name: &str,

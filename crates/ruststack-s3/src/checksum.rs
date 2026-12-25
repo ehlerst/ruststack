@@ -50,16 +50,19 @@ impl ChecksumAlgorithm {
     }
 
     /// Resolve a trailer/header name such as `x-amz-checksum-crc64nvme` back to
-    /// its algorithm.
+    /// its algorithm without heap allocations.
+    #[optimize(speed)]
     pub fn from_header_name(name: &str) -> Option<Self> {
-        let lower = name.to_ascii_lowercase();
-        Self::from_str_opt(
-            lower
-                .strip_prefix("x-amz-checksum-")
-                .unwrap_or(&lower)
-                .to_ascii_uppercase()
-                .as_str(),
-        )
+        const PREFIX: &str = "x-amz-checksum-";
+        let alg = if name
+            .get(..PREFIX.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(PREFIX))
+        {
+            &name[PREFIX.len()..]
+        } else {
+            name
+        };
+        Self::from_str_opt(alg)
     }
 }
 
@@ -98,6 +101,7 @@ const fn make_crc32_tables(poly: u32) -> [[u32; 256]; 8] {
 
 const CRC32_TABLES: [[u32; 256]; 8] = make_crc32_tables(0xEDB8_8320);
 
+#[optimize(speed)]
 #[inline]
 fn compute_crc32_with_tables(data: &[u8], tables: &[[u32; 256]; 8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
@@ -120,16 +124,88 @@ fn compute_crc32_with_tables(data: &[u8], tables: &[[u32; 256]; 8]) -> u32 {
     crc ^ 0xFFFF_FFFFu32
 }
 
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "crc")]
+#[inline(always)]
+unsafe fn compute_crc32_aarch64_hw(data: &[u8]) -> u32 {
+    use std::arch::aarch64::{__crc32b, __crc32d};
+    let mut crc = 0xFFFF_FFFFu32;
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        crc = __crc32d(crc, u64::from_le_bytes(*chunk));
+    }
+    for &b in remainder {
+        crc = __crc32b(crc, b);
+    }
+    crc ^ 0xFFFF_FFFFu32
+}
+
+#[optimize(speed)]
 pub fn compute_crc32(data: &[u8]) -> u32 {
+    #[cfg(target_arch = "aarch64")]
+    {
+        if std::arch::is_aarch64_feature_detected!("crc") {
+            // SAFETY: Checked ARMv8 CRC extension at runtime.
+            return unsafe { compute_crc32_aarch64_hw(data) };
+        }
+    }
     compute_crc32_with_tables(data, &CRC32_TABLES)
 }
 
 // -----------------------------------------------------------------------------
-// CRC32C (Castagnoli) — compile-time Slicing-by-8 tables
+// CRC32C (Castagnoli) — hardware SSE4.2 / ARMv8 CRC with Slicing-by-8 fallback
 // -----------------------------------------------------------------------------
 const CRC32C_TABLES: [[u32; 256]; 8] = make_crc32_tables(0x82F6_3B78);
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.2")]
+#[inline(always)]
+unsafe fn compute_crc32c_x86_sse42(data: &[u8]) -> u32 {
+    use std::arch::x86_64::{_mm_crc32_u64, _mm_crc32_u8};
+    let mut crc = 0xFFFF_FFFFu64;
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        crc = _mm_crc32_u64(crc, u64::from_le_bytes(*chunk));
+    }
+    let mut crc32 = crc as u32;
+    for &b in remainder {
+        crc32 = _mm_crc32_u8(crc32, b);
+    }
+    crc32 ^ 0xFFFF_FFFFu32
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "crc")]
+#[inline(always)]
+unsafe fn compute_crc32c_aarch64_hw(data: &[u8]) -> u32 {
+    use std::arch::aarch64::{__crc32cb, __crc32cd};
+    let mut crc = 0xFFFF_FFFFu32;
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        crc = __crc32cd(crc, u64::from_le_bytes(*chunk));
+    }
+    for &b in remainder {
+        crc = __crc32cb(crc, b);
+    }
+    crc ^ 0xFFFF_FFFFu32
+}
+
+#[optimize(speed)]
 pub fn compute_crc32c(data: &[u8]) -> u32 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("sse4.2") {
+            // SAFETY: Checked SSE4.2 support at runtime.
+            return unsafe { compute_crc32c_x86_sse42(data) };
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if std::arch::is_aarch64_feature_detected!("crc") {
+            // SAFETY: Checked ARMv8 CRC extension at runtime.
+            return unsafe { compute_crc32c_aarch64_hw(data) };
+        }
+    }
     compute_crc32_with_tables(data, &CRC32C_TABLES)
 }
 
@@ -173,6 +249,7 @@ const fn make_crc64nvme_tables() -> [[u64; 256]; 8] {
 
 const CRC64NVME_TABLES: [[u64; 256]; 8] = make_crc64nvme_tables();
 
+#[optimize(speed)]
 pub fn compute_crc64nvme(data: &[u8]) -> u64 {
     let mut crc = 0xFFFF_FFFF_FFFF_FFFFu64;
     let (chunks, remainder) = data.as_chunks::<8>();
@@ -196,6 +273,7 @@ pub fn compute_crc64nvme(data: &[u8]) -> u64 {
 // -----------------------------------------------------------------------------
 // SHA-1 (RFC 3174) — zero-allocation streaming block compression
 // -----------------------------------------------------------------------------
+#[optimize(speed)]
 #[inline]
 fn compress_sha1_block(state: &mut [u32; 5], block: &[u8; 64]) {
     let mut w = [0u32; 80];
@@ -237,6 +315,7 @@ fn compress_sha1_block(state: &mut [u32; 5], block: &[u8; 64]) {
     state[4] = state[4].wrapping_add(e);
 }
 
+#[optimize(speed)]
 pub fn compute_sha1(data: &[u8]) -> [u8; 20] {
     let mut state = [
         0x6745_2301u32,
@@ -276,6 +355,7 @@ pub fn compute_sha1(data: &[u8]) -> [u8; 20] {
 // -----------------------------------------------------------------------------
 // SHA-256
 // -----------------------------------------------------------------------------
+#[optimize(speed)]
 pub fn compute_sha256(data: &[u8]) -> [u8; 32] {
     let mut hasher = sha2::Sha256::new();
     hasher.update(data);
@@ -285,6 +365,7 @@ pub fn compute_sha256(data: &[u8]) -> [u8; 32] {
 // -----------------------------------------------------------------------------
 // Checksum Calculation and Validation
 // -----------------------------------------------------------------------------
+#[optimize(speed)]
 pub fn calculate_checksum(algorithm: ChecksumAlgorithm, data: &[u8]) -> String {
     let engine = base64::engine::general_purpose::STANDARD;
     match algorithm {

@@ -152,6 +152,7 @@ pub enum ChaosCommands {
     },
 }
 
+#[optimize(size)]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -165,6 +166,7 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
+#[optimize(size)]
 async fn run_status(endpoint: &str) -> anyhow::Result<()> {
     let client = reqwest::Client::new();
     let url = format!("{}/_ruststack/info", endpoint.trim_end_matches('/'));
@@ -186,6 +188,7 @@ async fn run_status(endpoint: &str) -> anyhow::Result<()> {
     }
 }
 
+#[optimize(size)]
 async fn run_state_command(command: StateCommands) -> anyhow::Result<()> {
     let client = reqwest::Client::new();
     match command {
@@ -241,6 +244,7 @@ async fn run_state_command(command: StateCommands) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[optimize(size)]
 async fn run_chaos_command(command: ChaosCommands) -> anyhow::Result<()> {
     let client = reqwest::Client::new();
     match command {
@@ -312,6 +316,7 @@ async fn run_chaos_command(command: ChaosCommands) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[optimize(size)]
 async fn run_server(opts: Opts) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -379,6 +384,7 @@ async fn run_server(opts: Opts) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[optimize(size)]
 async fn shutdown_signal() {
     let ctrl_c = async {
         tokio::signal::ctrl_c()
