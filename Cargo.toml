@@ -45,7 +45,7 @@ members = [
 [workspace.package]
 version = "0.7.1"
 edition = "2021"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 authors = ["RustStack Contributors"]
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/ehlerst/ruststack"
