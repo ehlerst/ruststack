@@ -39,8 +39,8 @@ Both RustStack and AWS's official `aws/aws-emulator` are written in Rust, but th
 
 | Dimension | ⚡ RustStack | `aws/aws-emulator` | LocalStack |
 |:---|:---|:---|:---|
-| **Download / Package Size** | **6.4 MB** static `.tar.gz` (or **38 MB** Docker image) | ~163 MB `.deb`/`.rpm` | ~1,204 MB Docker image |
-| **Extracted Footprint on Disk** | **16 MB** single binary (**~62x smaller**) | **~996 MB** extracted | ~1.8–2.0 GB+ uncompressed |
+| **Download / Package Size** | **6.2 MB** static `.tar.gz` (or **38 MB** Docker image; down to **2.9 MB** with service feature flags) | ~163 MB `.deb`/`.rpm` | ~1,204 MB Docker image |
+| **Extracted Footprint on Disk** | **14.6 MB** single binary (**~68x smaller**; **7.9 MB** `core` / **6.4 MB** `s3`-only) | **~996 MB** extracted | ~1.8–2.0 GB+ uncompressed |
 | **GitHub Actions Setup** | **<1s** `curl \| tar xz` or `services:` container — zero `dpkg`/root install | Download + unpack ~996 MB `.deb` or build from source (~100 GB build disk) | Slow multi-GB image pull + ~2.8s cold start |
 | **Native OS Binaries** | **Linux (x86_64/arm64 gnu+musl) + macOS (Apple Silicon & Intel)** + Docker Hub multi-arch | Linux `.deb`/`.rpm` (Docker required on macOS/Windows) | Docker only |
 | **SDK / Endpoint Setup** | `AWS_ENDPOINT_URL=http://localhost:4566` (drop-in LocalStack parity, **no self-signed TLS certs**) | HTTPS on port `9297` + generated credentials/config/CA cert files | `http://localhost:4566` (Auth token required for commercial use) |
@@ -48,7 +48,7 @@ Both RustStack and AWS's official `aws/aws-emulator` are written in Rust, but th
 | **Service Scope** | **37 core AWS services** with deep cross-service wiring (S3→SQS/SNS/EB, DynamoDB Streams, DLQs) | 200+ generated Smithy API models (varying data-plane depth) | Broad core + Pro services |
 
 **Why teams pick RustStack in GitHub Actions:**
-- **~62x smaller on disk (`16 MB` vs `996 MB`) & ~25x smaller download (`6.4 MB` vs `~163 MB`)**: Pulls and extracts in milliseconds on ephemeral CI runners without blowing runner disk budgets or cache quotas.
+- **~68x smaller on disk (`14.6 MB` vs `996 MB`) & ~26x smaller download (`6.2 MB` vs `~163 MB`)**: Pulls and extracts in milliseconds on ephemeral CI runners without blowing runner disk budgets or cache quotas (and compile-time Cargo feature flags let custom builds shrink further to `7.9 MB` for `core` or `6.4 MB` for `s3`-only).
 - **Zero-ceremony drop-in**: Works directly as a GitHub Actions `services:` container (`ehlers320/ruststack:latest`) or single `curl | tar xz` static `musl` binary — no `.deb`/`.rpm` install, no self-signed HTTPS truststore configuration across JVM/Go/Node/Python SDKs, and 100% compatible with existing `localhost:4566` LocalStack configs.
 - **Test isolation & resilience built in**: Wipe state between tests in `<1 ms` (`POST /_ruststack/state/reset`), inject `503 SlowDown` / DynamoDB throttling via Chaos rules, and debug locally in the embedded Web Admin UI (`/_ruststack/ui/`).
 
@@ -56,41 +56,43 @@ Both RustStack and AWS's official `aws/aws-emulator` are written in Rust, but th
 
 ## ⚡ Performance Highlights
 
-Automated in-memory performance rating on standard developer hardware:
+Automated in-memory performance rating built with **Rust 1.100.1** (LLVM 23.1.5, fat LTO, 10,000 iterations via `cargo run --release -p ruststack-benchmarks -- --service all --iterations 10000`):
 
 | Service | Operation | Payload / Batch | Throughput | p50 Latency | p95 Latency | Grade |
 |:---|:---|:---|---:|---:|---:|:---|
-| **STS** | `GetCallerIdentity` | Root Identity | **457,000+ ops/s** | **1.0 µs** | 1.5 µs | **A+ (Ultra Fast)** |
-| **SSM** | `GetParameter` | Exact Key | **425,000+ ops/s** | **1.4 µs** | 1.5 µs | **A+ (Ultra Fast)** |
-| **IAM** | `GetRole` | Direct Lookup | **413,000+ ops/s** | **1.4 µs** | 1.5 µs | **A+ (Ultra Fast)** |
-| **DynamoDB** | `GetItem` | Point Read PK+SK | **410,000+ ops/s** | **1.4 µs** | 1.9 µs | **A+ (Ultra Fast)** |
-| **Lambda** | `InvokeFunction` | RequestResponse | **408,000+ ops/s** | **1.4 µs** | 1.5 µs | **A+ (Ultra Fast)** |
-| **Lambda** | `GetFunction` | Direct Lookup | **397,000+ ops/s** | **1.4 µs** | 1.8 µs | **A+ (Ultra Fast)** |
-| **S3** | `GetObject` | 1 KB | **393,000+ ops/s** | **1.4 µs** | 1.5 µs | **A+ (Ultra Fast)** |
-| **KMS** | `GenerateDataKey` | AES-256 (32B) | **353,000+ ops/s** | **1.8 µs** | 2.0 µs | **A+ (Ultra Fast)** |
-| **DynamoDB** | `PutItem` | Single Item | **332,000+ ops/s** | **1.9 µs** | 2.0 µs | **A+ (Ultra Fast)** |
-| **SecretsManager** | `GetSecretValue` | JSON Payload | **325,000+ ops/s** | **2.0 µs** | 2.4 µs | **A+ (Ultra Fast)** |
-| **SES** | `ListIdentities` | Direct Lookup | **324,000+ ops/s** | **1.9 µs** | 2.4 µs | **A+ (Ultra Fast)** |
-| **CloudWatch** | `PutMetricData` | Single Datum | **276,000+ ops/s** | **2.4 µs** | 3.4 µs | **A+ (Ultra Fast)** |
-| **Logs** | `PutLogEvents` | Single Event | **262,000+ ops/s** | **2.4 µs** | 3.4 µs | **A+ (Ultra Fast)** |
-| **Kinesis** | `PutRecord` | 128 B (31.7 MB/s) | **259,000+ ops/s** | **2.9 µs** | 3.4 µs | **A+ (Ultra Fast)** |
-| **SES** | `SendEmail` | Outbox Record | **242,000+ ops/s** | **2.9 µs** | 3.4 µs | **A+ (Ultra Fast)** |
-| **DynamoDB Streams** | `PutItem (Capture)` | Stream CDC Event | **240,000+ ops/s** | **2.9 µs** | 3.8 µs | **A+ (Ultra Fast)** |
-| **KMS** | `CreateKey` | Customer Key | **233,000+ ops/s** | **3.3 µs** | 4.2 µs | **A+ (Ultra Fast)** |
-| **STS** | `AssumeRole` | Temporary Creds | **225,000+ ops/s** | **3.4 µs** | 3.8 µs | **A+ (Ultra Fast)** |
-| **SQS** | `SendMessageBatch` | 10 msgs/batch | **224,000+ msgs/s** | **41.4 µs** | 50.1 µs | **A (Excellent)** |
-| **SNS** | `Publish` | Single Topic | **212,000+ ops/s** | **3.4 µs** | 4.8 µs | **A+ (Ultra Fast)** |
-| **IAM** | `CreateRole` | Role Definition | **204,000+ ops/s** | **3.4 µs** | 5.2 µs | **A+ (Ultra Fast)** |
-| **KMS** | `Decrypt` | 1 KB Payload | **182,000+ ops/s** | **4.3 µs** | 5.2 µs | **A+ (Ultra Fast)** |
-| **KMS** | `Encrypt` | 1 KB Payload | **179,000+ ops/s** | **4.3 µs** | 4.8 µs | **A+ (Ultra Fast)** |
-| **S3** | `PutObject` | 1 KB | **168,000+ ops/s** | **4.3 µs** | 7.3 µs | **A+ (Ultra Fast)** |
-| **SQS** | `SendMessage` | Single | **154,000+ ops/s** | **5.2 µs** | 5.7 µs | **A+ (Ultra Fast)** |
-| **Kinesis** | `GetRecords` | Limit 25 | **152,000+ ops/s** | **5.2 µs** | 6.6 µs | **A+ (Ultra Fast)** |
-| **SNS** | `PublishWithFanout` | 5 SQS Queues | **111,000+ msgs/s** | **40.5 µs** | 55.7 µs | **A (Excellent)** |
-| **CloudWatch** | `ListMetrics` | Namespace Query | **98,000+ ops/s** | **8.9 µs** | 9.7 µs | **A+ (Ultra Fast)** |
-| **EventBridge** | `PutEvents` | Pattern Match + SQS Target | **86,000+ ops/s** | **10.1 µs** | 12.4 µs | **A+ (Ultra Fast)** |
-| **SQS** | `SendFifoMessage` | With Dedup Window | **86,000+ ops/s** | **10.1 µs** | 13.9 µs | **A+ (Ultra Fast)** |
-| **SSM** | `GetParametersByPath` | 50 Keys Recursive | **72,000+ ops/s** | **13.7 µs** | 16.6 µs | **A+ (Ultra Fast)** |
+| **STS** | `GetCallerIdentity` | Root Identity | **353,600+ ops/s** | **1.4 µs** | 1.9 µs | **A+ (Ultra Fast)** |
+| **SSM** | `GetParameter` | Exact Key | **351,600+ ops/s** | **1.5 µs** | 1.9 µs | **A+ (Ultra Fast)** |
+| **IAM** | `GetRole` | Direct Lookup | **349,000+ ops/s** | **1.5 µs** | 1.9 µs | **A+ (Ultra Fast)** |
+| **Lambda** | `InvokeFunction` | RequestResponse | **328,200+ ops/s** | **1.8 µs** | 2.0 µs | **A+ (Ultra Fast)** |
+| **Lambda** | `GetFunction` | Direct Lookup | **328,100+ ops/s** | **1.8 µs** | 2.0 µs | **A+ (Ultra Fast)** |
+| **DynamoDB** | `GetItem` | Point Read PK+SK | **319,900+ ops/s** | **1.9 µs** | 2.0 µs | **A+ (Ultra Fast)** |
+| **S3** | `GetObject` | 1 KB (310.2 MB/s) | **317,600+ ops/s** | **1.9 µs** | 2.0 µs | **A+ (Ultra Fast)** |
+| **KMS** | `GenerateDataKey` | AES-256 (32B) | **306,700+ ops/s** | **1.9 µs** | 2.0 µs | **A+ (Ultra Fast)** |
+| **SES** | `ListIdentities` | Direct Lookup | **294,700+ ops/s** | **2.0 µs** | 2.4 µs | **A+ (Ultra Fast)** |
+| **DynamoDB** | `PutItem` | Single Item | **282,800+ ops/s** | **1.9 µs** | 2.4 µs | **A+ (Ultra Fast)** |
+| **SecretsManager** | `GetSecretValue` | JSON Payload | **236,300+ ops/s** | **2.9 µs** | 2.9 µs | **A+ (Ultra Fast)** |
+| **Logs** | `PutLogEvents` | Single Event | **228,500+ ops/s** | **2.9 µs** | 3.4 µs | **A+ (Ultra Fast)** |
+| **CloudWatch** | `PutMetricData` | Single Datum | **223,200+ ops/s** | **2.9 µs** | 3.4 µs | **A+ (Ultra Fast)** |
+| **STS** | `AssumeRole` | Temporary Creds | **213,000+ ops/s** | **3.4 µs** | 3.8 µs | **A+ (Ultra Fast)** |
+| **Kinesis** | `PutRecord` | 128 B (25.4 MB/s) | **208,300+ ops/s** | **3.4 µs** | 3.8 µs | **A+ (Ultra Fast)** |
+| **SES** | `SendEmail` | Outbox Record | **207,500+ ops/s** | **3.4 µs** | 3.8 µs | **A+ (Ultra Fast)** |
+| **SNS** | `Publish` | Single Topic | **201,200+ ops/s** | **3.7 µs** | 3.9 µs | **A+ (Ultra Fast)** |
+| **IAM** | `CreateRole` | Role Definition | **197,600+ ops/s** | **3.8 µs** | 4.3 µs | **A+ (Ultra Fast)** |
+| **KMS** | `CreateKey` | Customer Key | **193,800+ ops/s** | **3.8 µs** | 4.4 µs | **A+ (Ultra Fast)** |
+| **DynamoDB Streams** | `PutItem (Capture)` | Stream CDC Event | **193,200+ ops/s** | **3.8 µs** | 4.3 µs | **A+ (Ultra Fast)** |
+| **SQS** | `SendMessageBatch` | 10 msgs/batch | **192,100+ msgs/s** | **49.2 µs** | 54.4 µs | **A (Excellent)** |
+| **KMS** | `Decrypt` | 1 KB Payload | **179,700+ ops/s** | **4.3 µs** | 4.4 µs | **A+ (Ultra Fast)** |
+| **KMS** | `Encrypt` | 1 KB Payload | **172,300+ ops/s** | **4.3 µs** | 4.8 µs | **A+ (Ultra Fast)** |
+| **Kinesis** | `GetRecords` | Limit 25 | **161,900+ ops/s** | **4.8 µs** | 5.2 µs | **A+ (Ultra Fast)** |
+| **SQS** | `SendMessage` | Single | **130,500+ ops/s** | **6.1 µs** | 6.8 µs | **A+ (Ultra Fast)** |
+| **SSM** | `GetParametersByPath` | 50 Keys Recursive | **125,900+ ops/s** | **6.6 µs** | 6.8 µs | **A+ (Ultra Fast)** |
+| **SNS** | `PublishWithFanout` | 5 SQS Queues | **116,100+ msgs/s** | **40.9 µs** | 46.7 µs | **A (Excellent)** |
+| **CloudWatch** | `ListMetrics` | Namespace Query | **111,700+ ops/s** | **7.5 µs** | 7.8 µs | **A+ (Ultra Fast)** |
+| **S3** | `PutObject` | 1 KB (full CRC32/32C/SHA1/256) | **91,200+ ops/s** | **9.1 µs** | 10.5 µs | **A+ (Ultra Fast)** |
+| **EventBridge** | `PutEvents` | Pattern Match + SQS Target | **82,800+ ops/s** | **10.5 µs** | 11.1 µs | **A+ (Ultra Fast)** |
+| **SQS** | `SendFifoMessage` | With Dedup Window | **39,000+ ops/s** | **23.9 µs** | 39.9 µs | **A (Excellent)** |
+| **DynamoDB** | `Query` | BETWEEN Range Scan | **8,450+ ops/s** | **116.6 µs** | 123.4 µs | **B+ (Very Good)** |
+| **S3** | `PutObject` | 64 KB (181.0 MB/s) | **2,890+ ops/s** | **341.7 µs** | 354.3 µs | **B+ (Very Good)** |
 
 ---
 
@@ -423,8 +425,18 @@ docker run -d --name ruststack -p 4566:4566 ehlers320/ruststack:latest
 curl -fsSL https://github.com/ehlerst/ruststack/releases/latest/download/ruststack-x86_64-unknown-linux-musl.tar.gz | tar xz
 ./ruststack start --port 4566
 
-# Or build and run directly with cargo
+# Or build and run directly with cargo (default: all 37 AWS services, 14.6 MB stripped binary)
 cargo run --release -p ruststack-server -- --port 4566
+
+# Lean custom builds with compile-time service feature flags:
+# Core stack (S3, SQS, SNS, EventBridge, DynamoDB+Streams, STS) — 7.9 MB raw / 3.5 MB .tar.gz
+cargo build --release -p ruststack-server --no-default-features --features core
+
+# S3-only build — 6.4 MB raw / 2.9 MB .tar.gz
+cargo build --release -p ruststack-server --no-default-features --features s3
+
+# Mix individual services or groups (core, compute, storage, networking, observability, security, streaming)
+cargo build --release -p ruststack-server --no-default-features --features s3,dynamodb,sqs,sts
 ```
 
 ### Windows Users: Use WSL2

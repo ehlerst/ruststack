@@ -21,7 +21,7 @@ Measured on standard GitHub Actions runners (`ubuntu-latest`):
 | **LocalStack** | `localstack/localstack:3.8.1` | 1,204.1 MB | 2,770.1 ms | 2,668.0 ms | 398.5 MiB | 0.04% |
 
 ### 🚀 Key Advantages
-- **~62x Smaller than `aws/aws-emulator` on Disk**: RustStack's standalone binary is **16 MB extracted** (**6.4 MB** compressed, **38 MB** Docker image) vs **~996 MB extracted** (~163 MB `.deb`) for AWS's `aws/aws-emulator` — dramatically faster to download, extract, and boot in GitHub Actions and CI pipelines.
+- **~68x Smaller than `aws/aws-emulator` on Disk**: RustStack's standalone binary is **14.6 MB extracted** (**6.2 MB** compressed, **38 MB** Docker image; down to **7.9 MB** `core` / **6.4 MB** `s3`-only with compile-time service feature flags) vs **~996 MB extracted** (~163 MB `.deb`) for AWS's `aws/aws-emulator` — dramatically faster to download, extract, and boot in GitHub Actions and CI pipelines.
 - **Zero-Ceremony Drop-In (`http://localhost:4566`)**: Prebuilt multi-arch Docker image (`amd64`/`arm64`) plus native Linux & macOS binaries, with plain HTTP on port `4566` (no self-signed HTTPS CA setup or `.deb` installs required).
 - **Memory Footprint**: **15.3x lighter** than MiniStack (`2.2 MiB` vs `33.7 MiB`) and **177.9x lighter** than LocalStack (`398.5 MiB`).
 - **Cold-Start Readiness**: **7.3x faster** startup than MiniStack (`230.5 ms` vs `1,685.8 ms`) and **12.0x faster** than LocalStack (`2,770.1 ms`).

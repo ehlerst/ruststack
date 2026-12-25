@@ -11,7 +11,7 @@ This document provides repository architecture, toolchain requirements, performa
 ### Core Performance & Footprint Invariants
 Always protect these headline characteristics when making changes:
 - **Idle RSS**: ~2.2 MiB (avoid global allocators or eager pre-allocations that bloat baseline RSS).
-- **Binary & Container Size**: ~16 MB stripped static binary / ~38 MB distroless Docker image (`gcr.io/distroless/cc-debian12`).
+- **Binary & Container Size**: ~14.6 MB stripped static binary (6.2 MB `.tar.gz`; ~7.9 MB with `--no-default-features --features core`; ~6.4 MB with `--no-default-features --features s3`) / ~38 MB distroless Docker image (`gcr.io/distroless/cc-debian12`).
 - **Startup Time**: ~230 ms container cold start.
 - **Hot-Path Latency**: Sub-10 µs p95 for core in-memory operations (S3, DynamoDB, SQS, STS, SSM, IAM, KMS, etc.).
 
@@ -95,8 +95,17 @@ cargo test --workspace --all-targets --all-features
 # Run targeted crate tests
 cargo test -p ruststack-core -p ruststack-s3 -p ruststack-server
 
-# Build stripped release binary (fat LTO, codegen-units=1)
+# Build stripped release binary (fat LTO, codegen-units=1, all 37 services)
 cargo build --release -p ruststack-server
+
+# Build lean custom binaries via compile-time service feature flags
+cargo build --release -p ruststack-server --no-default-features --features core
+cargo build --release -p ruststack-server --no-default-features --features s3
+
+# Verify service feature-flag combinations compile cleanly under -D warnings
+RUSTFLAGS="-D warnings" cargo clippy -p ruststack-server --all-targets --no-default-features
+RUSTFLAGS="-D warnings" cargo clippy -p ruststack-server --all-targets --no-default-features --features s3
+RUSTFLAGS="-D warnings" cargo clippy -p ruststack-server --all-targets --no-default-features --features core
 
 # Run in-memory performance benchmark suite
 cargo run --release -p ruststack-benchmarks -- --service s3 --iterations 10000 --format markdown

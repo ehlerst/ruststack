@@ -12,44 +12,133 @@ readme.workspace = true
 name = "ruststack"
 path = "src/main.rs"
 
+[features]
+# Default enables all 37 AWS services (36 service crates; dynamodb includes dynamodbstreams)
+default = [
+    "s3",
+    "sqs",
+    "sns",
+    "events",
+    "ssm",
+    "secretsmanager",
+    "sts",
+    "dynamodb",
+    "kms",
+    "logs",
+    "iam",
+    "cloudwatch",
+    "ses",
+    "kinesis",
+    "lambda",
+    "cognito",
+    "apigateway",
+    "route53",
+    "stepfunctions",
+    "cloudformation",
+    "ecr",
+    "ecs",
+    "ec2",
+    "elbv2",
+    "bedrock",
+    "opensearch",
+    "athena",
+    "rds",
+    "elasticache",
+    "redshift",
+    "acm",
+    "wafv2",
+    "organizations",
+    "pipes",
+    "msk",
+    "appsync",
+]
+
+# Individual AWS service feature flags
+s3 = ["dep:ruststack-s3"]
+sqs = ["dep:ruststack-sqs"]
+sns = ["dep:ruststack-sns", "sqs"]
+events = ["dep:ruststack-eventbridge", "sqs", "sns"]
+ssm = ["dep:ruststack-ssm"]
+secretsmanager = ["dep:ruststack-secretsmanager"]
+sts = ["dep:ruststack-sts"]
+dynamodb = ["dep:ruststack-dynamodb"]
+kms = ["dep:ruststack-kms"]
+logs = ["dep:ruststack-logs"]
+iam = ["dep:ruststack-iam"]
+cloudwatch = ["dep:ruststack-cloudwatch", "sns", "sqs"]
+ses = ["dep:ruststack-ses"]
+kinesis = ["dep:ruststack-kinesis"]
+lambda = ["dep:ruststack-lambda", "sqs"]
+cognito = ["dep:ruststack-cognito"]
+apigateway = ["dep:ruststack-apigateway", "lambda"]
+route53 = ["dep:ruststack-route53"]
+stepfunctions = ["dep:ruststack-stepfunctions", "lambda", "sqs"]
+cloudformation = ["dep:ruststack-cloudformation", "s3", "sqs", "sns", "dynamodb", "iam"]
+ecr = ["dep:ruststack-ecr"]
+ecs = ["dep:ruststack-ecs"]
+ec2 = ["dep:ruststack-ec2"]
+elbv2 = ["dep:ruststack-elbv2"]
+bedrock = ["dep:ruststack-bedrock"]
+opensearch = ["dep:ruststack-opensearch"]
+athena = ["dep:ruststack-athena"]
+rds = ["dep:ruststack-rds"]
+elasticache = ["dep:ruststack-elasticache"]
+redshift = ["dep:ruststack-redshift"]
+acm = ["dep:ruststack-acm"]
+wafv2 = ["dep:ruststack-wafv2"]
+organizations = ["dep:ruststack-organizations"]
+pipes = ["dep:ruststack-pipes"]
+msk = ["dep:ruststack-msk"]
+appsync = ["dep:ruststack-appsync"]
+
+# Convenience feature groups for lean custom builds
+core = ["s3", "sqs", "sns", "events", "dynamodb", "sts"]
+compute = ["lambda", "ecs", "ec2", "ecr", "stepfunctions"]
+storage = ["s3", "dynamodb", "rds", "elasticache", "redshift"]
+networking = ["apigateway", "elbv2", "route53", "appsync"]
+observability = ["cloudwatch", "logs"]
+security = ["iam", "kms", "secretsmanager", "ssm", "acm", "wafv2", "cognito"]
+streaming = ["kinesis", "msk", "pipes", "sqs", "sns", "events"]
+all = ["default"]
+
 [dependencies]
 ruststack-core.workspace = true
-ruststack-s3.workspace = true
-ruststack-sqs.workspace = true
-ruststack-sns.workspace = true
-ruststack-eventbridge.workspace = true
-ruststack-ssm.workspace = true
-ruststack-secretsmanager.workspace = true
-ruststack-sts.workspace = true
-ruststack-dynamodb.workspace = true
-ruststack-kms.workspace = true
-ruststack-logs.workspace = true
-ruststack-iam.workspace = true
-ruststack-ses.workspace = true
-ruststack-kinesis.workspace = true
-ruststack-lambda.workspace = true
-ruststack-cloudwatch.workspace = true
-ruststack-cognito.workspace = true
-ruststack-apigateway.workspace = true
-ruststack-route53.workspace = true
-ruststack-stepfunctions.workspace = true
-ruststack-cloudformation.workspace = true
-ruststack-ecr.workspace = true
-ruststack-ecs.workspace = true
-ruststack-ec2.workspace = true
-ruststack-elbv2.workspace = true
-ruststack-bedrock.workspace = true
-ruststack-opensearch.workspace = true
-ruststack-athena.workspace = true
-ruststack-rds.workspace = true
-ruststack-elasticache.workspace = true
-ruststack-redshift.workspace = true
-ruststack-acm.workspace = true
-ruststack-wafv2.workspace = true
-ruststack-organizations.workspace = true
-ruststack-pipes.workspace = true
-ruststack-msk.workspace = true
-ruststack-appsync.workspace = true
+ruststack-s3 = { workspace = true, optional = true }
+ruststack-sqs = { workspace = true, optional = true }
+ruststack-sns = { workspace = true, optional = true }
+ruststack-eventbridge = { workspace = true, optional = true }
+ruststack-ssm = { workspace = true, optional = true }
+ruststack-secretsmanager = { workspace = true, optional = true }
+ruststack-sts = { workspace = true, optional = true }
+ruststack-dynamodb = { workspace = true, optional = true }
+ruststack-kms = { workspace = true, optional = true }
+ruststack-logs = { workspace = true, optional = true }
+ruststack-iam = { workspace = true, optional = true }
+ruststack-ses = { workspace = true, optional = true }
+ruststack-kinesis = { workspace = true, optional = true }
+ruststack-lambda = { workspace = true, optional = true }
+ruststack-cloudwatch = { workspace = true, optional = true }
+ruststack-cognito = { workspace = true, optional = true }
+ruststack-apigateway = { workspace = true, optional = true }
+ruststack-route53 = { workspace = true, optional = true }
+ruststack-stepfunctions = { workspace = true, optional = true }
+ruststack-cloudformation = { workspace = true, optional = true }
+ruststack-ecr = { workspace = true, optional = true }
+ruststack-ecs = { workspace = true, optional = true }
+ruststack-ec2 = { workspace = true, optional = true }
+ruststack-elbv2 = { workspace = true, optional = true }
+ruststack-bedrock = { workspace = true, optional = true }
+ruststack-opensearch = { workspace = true, optional = true }
+ruststack-athena = { workspace = true, optional = true }
+ruststack-rds = { workspace = true, optional = true }
+ruststack-elasticache = { workspace = true, optional = true }
+ruststack-redshift = { workspace = true, optional = true }
+ruststack-acm = { workspace = true, optional = true }
+ruststack-wafv2 = { workspace = true, optional = true }
+ruststack-organizations = { workspace = true, optional = true }
+ruststack-pipes = { workspace = true, optional = true }
+ruststack-msk = { workspace = true, optional = true }
+ruststack-appsync = { workspace = true, optional = true }
 tokio.workspace = true
 axum.workspace = true
 tower.workspace = true

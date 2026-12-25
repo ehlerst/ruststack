@@ -7,7 +7,7 @@
 - **Repository**: https://github.com/ehlerst/ruststack
 - **Memory Footprint**: ~2.2 MiB RSS at idle (15.3x lighter than MiniStack, 177.9x lighter than LocalStack)
 - **Startup Time**: ~230ms container cold start
-- **Docker Image**: `ehlers320/ruststack:latest` (~38.0 MB multi-arch Linux & macOS)
+- **Docker Image & Binary Size**: `ehlers320/ruststack:latest` (~38.0 MB multi-arch Linux & macOS), or **14.6 MB** static binary (**6.2 MB** `.tar.gz`; down to **7.9 MB** `core` / **6.4 MB** `s3`-only with Cargo service feature flags)
 - **Default Endpoint**: `http://localhost:4566` (Single port multiplexer via `AWS_ENDPOINT_URL=http://localhost:4566`)
 - **AWS Credentials**: Dummy credentials accepted (`AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`, `AWS_DEFAULT_REGION=us-east-1`)
 

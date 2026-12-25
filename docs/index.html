@@ -62,7 +62,7 @@
           "name": "How does RustStack compare to AWS's official aws-emulator in GitHub Actions?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Both are written in Rust, but RustStack is purpose-built to be tiny and instant in CI/CD and GitHub Actions. While aws/aws-emulator downloads as a ~163 MB package and extracts to ~996 MB on disk (with HTTPS cert/config wiring on port 9297 and no native macOS binary), RustStack downloads as a 6.4 MB static tarball (16 MB extracted — ~62x smaller) or a 38 MB prebuilt multi-arch Docker image, runs over plain HTTP on port 4566 with zero TLS cert setup, supports native Linux and macOS binaries, and adds sub-millisecond state reset, Chaos fault injection, and an embedded Web Admin UI."
+            "text": "Both are written in Rust, but RustStack is purpose-built to be tiny and instant in CI/CD and GitHub Actions. While aws/aws-emulator downloads as a ~163 MB package and extracts to ~996 MB on disk (with HTTPS cert/config wiring on port 9297 and no native macOS binary), RustStack downloads as a 6.2 MB static tarball (14.6 MB extracted — ~68x smaller, or down to 6.4 MB with service feature flags) or a 38 MB prebuilt multi-arch Docker image, runs over plain HTTP on port 4566 with zero TLS cert setup, supports native Linux and macOS binaries, and adds sub-millisecond state reset, Chaos fault injection, and an embedded Web Admin UI."
           }
         },
         {
@@ -691,7 +691,7 @@
         <div class="metric-card">
           <div class="metric-value">~1.4 µs</div>
           <div class="metric-label">In-Memory p50 Latency</div>
-          <div class="metric-sub">390,000+ ops/s on S3, DynamoDB, STS &amp; SSM</div>
+          <div class="metric-sub">350,000+ ops/s on STS, SSM, IAM, Lambda, DynamoDB &amp; S3</div>
         </div>
         <div class="metric-card">
           <div class="metric-value">38.0 MB</div>
@@ -852,11 +852,11 @@ Your Test Suite / Application (boto3, aws-sdk-rust, aws-sdk-go-v2, @aws-sdk/clie
         <div class="bench-box">
           <h3>
             <span>Extracted Binary Footprint (CI &amp; GitHub Actions)</span>
-            <span class="bench-winner-pill">~62x Smaller</span>
+            <span class="bench-winner-pill">~68x Smaller</span>
           </h3>
           <div class="bar-row">
-            <div class="bar-label"><span>⚡ RustStack Static Binary (6.4 MB .tar.gz)</span><strong>16 MB</strong></div>
-            <div class="bar-track"><div class="bar-fill bar-ruststack" style="width: 1.6%;"></div></div>
+            <div class="bar-label"><span>⚡ RustStack Static Binary (6.2 MB .tar.gz)</span><strong>14.6 MB</strong></div>
+            <div class="bar-track"><div class="bar-fill bar-ruststack" style="width: 1.5%;"></div></div>
           </div>
           <div class="bar-row">
             <div class="bar-label"><span>RustStack Docker Image (multi-arch)</span><span>38.0 MB</span></div>
@@ -1227,7 +1227,7 @@ curl -X POST http://localhost:4566/_ruststack/chaos/rules \
         <div class="faq-item">
           <h3>How does RustStack compare to AWS's official <code>aws/aws-emulator</code> in GitHub Actions?</h3>
           <p>
-            Both are written in Rust, but RustStack is engineered for <strong>fast, tiny GitHub Actions &amp; CI pipelines</strong>. AWS's <code>aws-emulator</code> bundles 200+ generated Smithy models into a ~163 MB package that extracts to <strong>~996 MB</strong> on disk, uses HTTPS on port <code>9297</code> with generated CA certs/config files, and ships Linux <code>.deb</code>/<code>.rpm</code> packages (requiring Docker on macOS). RustStack downloads in milliseconds as a <strong>6.4 MB tarball (16 MB extracted — ~62x smaller)</strong> or a <strong>38 MB prebuilt multi-arch Docker image</strong>, runs natively on Linux &amp; macOS over plain HTTP on standard port <code>4566</code> (zero TLS cert setup), and adds <code>&lt;1ms</code> atomic state reset, Chaos fault injection, and an embedded Web Admin UI.
+            Both are written in Rust, but RustStack is engineered for <strong>fast, tiny GitHub Actions &amp; CI pipelines</strong>. AWS's <code>aws-emulator</code> bundles 200+ generated Smithy models into a ~163 MB package that extracts to <strong>~996 MB</strong> on disk, uses HTTPS on port <code>9297</code> with generated CA certs/config files, and ships Linux <code>.deb</code>/<code>.rpm</code> packages (requiring Docker on macOS). RustStack downloads in milliseconds as a <strong>6.2 MB tarball (14.6 MB extracted — ~68x smaller, or down to 6.4 MB with service feature flags)</strong> or a <strong>38 MB prebuilt multi-arch Docker image</strong>, runs natively on Linux &amp; macOS over plain HTTP on standard port <code>4566</code> (zero TLS cert setup), and adds <code>&lt;1ms</code> atomic state reset, Chaos fault injection, and an embedded Web Admin UI.
           </p>
         </div>
         <div class="faq-item">
