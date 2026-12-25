@@ -11,7 +11,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub async fn handle_s3_request(storage: Arc<dyn S3Storage>, req: Request<Body>) -> Response<Body> {
-    let request_id = uuid::Uuid::new_v4().to_string();
+    let mut id_buf = [0u8; 36];
+    let request_id: &str = uuid::Uuid::new_v4()
+        .as_hyphenated()
+        .encode_lower(&mut id_buf);
     let (parts, body) = req.into_parts();
     let method = parts.method;
     let uri = parts.uri;
@@ -20,7 +23,7 @@ pub async fn handle_s3_request(storage: Arc<dyn S3Storage>, req: Request<Body>) 
     let body_bytes = match body.collect().await {
         Ok(collected) => collected.to_bytes(),
         Err(e) => {
-            return make_s3_error_response(&RustStackError::BadRequest(e.to_string()), &request_id);
+            return make_s3_error_response(&RustStackError::BadRequest(e.to_string()), request_id);
         }
     };
 
@@ -31,7 +34,7 @@ pub async fn handle_s3_request(storage: Arc<dyn S3Storage>, req: Request<Body>) 
     // framing and trailer would be stored as object data.
     let body_bytes = match maybe_decode_aws_chunked(&headers, body_bytes) {
         Ok(bytes) => bytes,
-        Err(err) => return make_s3_error_response(&err, &request_id),
+        Err(err) => return make_s3_error_response(&err, request_id),
     };
 
     let (bucket_opt, key_opt) = extract_bucket_and_key(&uri, &headers);
@@ -40,37 +43,40 @@ pub async fn handle_s3_request(storage: Arc<dyn S3Storage>, req: Request<Body>) 
     let result = dispatch_s3_op(
         storage.as_ref(),
         &method,
-        bucket_opt.as_deref(),
-        key_opt.as_deref(),
+        bucket_opt,
+        key_opt,
         &query_map,
         &headers,
         body_bytes,
-        &request_id,
+        request_id,
     );
 
     match result {
         Ok(res) => res,
-        Err(err) => make_s3_error_response(&err, &request_id),
+        Err(err) => make_s3_error_response(&err, request_id),
     }
 }
 
-fn extract_bucket_and_key(uri: &Uri, headers: &HeaderMap) -> (Option<String>, Option<String>) {
+fn extract_bucket_and_key<'a>(
+    uri: &'a Uri,
+    headers: &'a HeaderMap,
+) -> (Option<&'a str>, Option<&'a str>) {
     let path = uri.path();
-    let mut virtual_bucket = None;
+    let mut virtual_bucket: Option<&'a str> = None;
 
     if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) {
         let host_name = host.split(':').next().unwrap_or(host);
         if let Some(pos) = host_name.find(".s3.") {
-            virtual_bucket = Some(host_name[..pos].to_string());
+            virtual_bucket = Some(&host_name[..pos]);
         } else if let Some(stripped) = host_name.strip_suffix(".localhost") {
             if !stripped.is_empty() && stripped != "localhost" && stripped != "s3" {
-                virtual_bucket = Some(stripped.to_string());
+                virtual_bucket = Some(stripped);
             }
         }
     }
 
     if let Some(b) = virtual_bucket {
-        let key = path.trim_start_matches('/').to_string();
+        let key = path.trim_start_matches('/');
         let key_opt = if key.is_empty() { None } else { Some(key) };
         return (Some(b), key_opt);
     }
@@ -82,11 +88,8 @@ fn extract_bucket_and_key(uri: &Uri, headers: &HeaderMap) -> (Option<String>, Op
     }
 
     let mut parts = trimmed.splitn(2, '/');
-    let bucket = parts.next().map(|s| s.to_string());
-    let key = parts
-        .next()
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty());
+    let bucket = parts.next();
+    let key = parts.next().filter(|s| !s.is_empty());
 
     (bucket, key)
 }

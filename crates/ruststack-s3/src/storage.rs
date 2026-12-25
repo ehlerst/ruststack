@@ -338,7 +338,16 @@ impl InMemoryStorage {
         let mut hasher = Md5::new();
         hasher.update(data);
         let result = hasher.finalize();
-        format!("\"{}\"", hex::encode(result))
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut buf = [0u8; 34];
+        buf[0] = b'"';
+        for (i, &b) in result.iter().enumerate() {
+            buf[1 + i * 2] = HEX[(b >> 4) as usize];
+            buf[2 + i * 2] = HEX[(b & 0x0f) as usize];
+        }
+        buf[33] = b'"';
+        // SAFETY: `buf` contains only ASCII '"' and lowercase hex digits.
+        String::from(std::str::from_utf8(&buf).expect("valid ASCII hex ETag"))
     }
 
     fn event_matches(pattern: &str, event_name: &str) -> bool {
@@ -354,9 +363,8 @@ impl InMemoryStorage {
     }
 
     fn dispatch_event(&self, bucket: &str, key: &str, size: u64, etag: &str, event_name: &str) {
-        let target_opt = self.notification_target.read().clone();
-        let target = match target_opt {
-            Some(t) => t,
+        let target = match self.notification_target.read().as_ref() {
+            Some(t) => Arc::clone(t),
             None => return,
         };
 
@@ -365,10 +373,14 @@ impl InMemoryStorage {
             None => return,
         };
 
-        let notif_config = bucket_entry.notifications.read().clone();
-        if notif_config.is_empty() {
-            return;
-        }
+        // Fast path: avoid cloning notification config when empty (common case).
+        let notif_config = {
+            let guard = bucket_entry.notifications.read();
+            if guard.is_empty() {
+                return;
+            }
+            guard.clone()
+        };
 
         let event_time = Utc::now().to_rfc3339();
         let s3_event_payload = serde_json::json!({
@@ -880,42 +892,40 @@ impl S3Storage for InMemoryStorage {
         })?;
 
         let pfx = prefix.unwrap_or("");
-        let mut all_matching: Vec<ObjectMetadata> = entry
+        let after_key = continuation_token.or(start_after);
+
+        // Collect only matching keys first (avoiding full ObjectMetadata clones for
+        // skipped or truncated entries), then sort lexicographically.
+        let mut matching_keys: Vec<String> = entry
             .objects
             .iter()
-            .filter(|item| item.key().starts_with(pfx))
-            .map(|item| item.value().metadata.clone())
+            .filter_map(|item| {
+                let k = item.key();
+                if !k.starts_with(pfx) {
+                    return None;
+                }
+                if let Some(after) = after_key {
+                    if k.as_str() <= after {
+                        return None;
+                    }
+                }
+                Some(k.clone())
+            })
             .collect();
 
-        all_matching.sort_by(|a, b| a.key.cmp(&b.key));
-
-        let mut start_idx = 0;
-        if let Some(token) = continuation_token {
-            if let Some(pos) = all_matching.iter().position(|m| m.key.as_str() > token) {
-                start_idx = pos;
-            } else {
-                start_idx = all_matching.len();
-            }
-        } else if let Some(sa) = start_after {
-            if let Some(pos) = all_matching.iter().position(|m| m.key.as_str() > sa) {
-                start_idx = pos;
-            } else {
-                start_idx = all_matching.len();
-            }
-        }
+        matching_keys.sort_unstable();
 
         let mut common_prefixes = BTreeSet::new();
-        let mut contents = Vec::new();
+        let mut contents = Vec::with_capacity(max_keys.min(matching_keys.len()));
         let mut truncated = false;
         let mut next_token = None;
 
-        for item in all_matching.into_iter().skip(start_idx) {
+        for key in matching_keys {
             if let Some(delim) = delimiter {
-                let suffix = &item.key[pfx.len()..];
+                let suffix = &key[pfx.len()..];
                 if let Some(idx) = suffix.find(delim) {
                     let prefix_end = pfx.len() + idx + delim.len();
-                    let common_prefix = item.key[..prefix_end].to_string();
-                    common_prefixes.insert(common_prefix);
+                    common_prefixes.insert(key[..prefix_end].to_string());
                     continue;
                 }
             }
@@ -925,18 +935,22 @@ impl S3Storage for InMemoryStorage {
                 next_token = contents.last().map(|m: &ObjectMetadata| m.key.clone());
                 break;
             }
-            contents.push(item);
+
+            if let Some(obj) = entry.objects.get(&key) {
+                contents.push(obj.metadata.clone());
+            }
         }
 
+        let key_count = contents.len();
         Ok(ListObjectsV2Result {
             is_truncated: truncated,
-            contents: contents.clone(),
+            contents,
             name: bucket.to_string(),
             prefix: pfx.to_string(),
             delimiter: delimiter.map(|s| s.to_string()),
             max_keys,
             common_prefixes: common_prefixes.into_iter().collect(),
-            key_count: contents.len(),
+            key_count,
             continuation_token: continuation_token.map(|s| s.to_string()),
             next_continuation_token: next_token,
             start_after: start_after.map(|s| s.to_string()),

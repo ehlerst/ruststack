@@ -44,7 +44,7 @@ ruststack-organizations = { path = "../ruststack-organizations" }
 ruststack-pipes = { path = "../ruststack-pipes" }
 ruststack-msk = { path = "../ruststack-msk" }
 ruststack-appsync = { path = "../ruststack-appsync" }
-ruststack-server = { path = "../ruststack-server" }
+ruststack-server.workspace = true
 tokio = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }

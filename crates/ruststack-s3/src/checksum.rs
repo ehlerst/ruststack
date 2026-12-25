@@ -64,83 +64,85 @@ impl ChecksumAlgorithm {
 }
 
 // -----------------------------------------------------------------------------
-// CRC32 (IEEE 802.3)
+// CRC32 (IEEE 802.3) — compile-time Slicing-by-8 tables
 // -----------------------------------------------------------------------------
-const fn make_crc32_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
+const fn make_crc32_tables(poly: u32) -> [[u32; 256]; 8] {
+    let mut tables = [[0u32; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut crc = i as u32;
         let mut j = 0;
         while j < 8 {
             if (crc & 1) != 0 {
-                crc = (crc >> 1) ^ 0xEDB8_8320;
+                crc = (crc >> 1) ^ poly;
             } else {
                 crc >>= 1;
             }
             j += 1;
         }
-        table[i] = crc;
+        tables[0][i] = crc;
         i += 1;
     }
-    table
+    let mut t = 1;
+    while t < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let prev = tables[t - 1][i];
+            tables[t][i] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
+            i += 1;
+        }
+        t += 1;
+    }
+    tables
 }
 
-const CRC32_TABLE: [u32; 256] = make_crc32_table();
+const CRC32_TABLES: [[u32; 256]; 8] = make_crc32_tables(0xEDB8_8320);
+
+#[inline]
+fn compute_crc32_with_tables(data: &[u8], tables: &[[u32; 256]; 8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        let low = crc ^ u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let high = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        crc = tables[7][(low & 0xFF) as usize]
+            ^ tables[6][((low >> 8) & 0xFF) as usize]
+            ^ tables[5][((low >> 16) & 0xFF) as usize]
+            ^ tables[4][(low >> 24) as usize]
+            ^ tables[3][(high & 0xFF) as usize]
+            ^ tables[2][((high >> 8) & 0xFF) as usize]
+            ^ tables[1][((high >> 16) & 0xFF) as usize]
+            ^ tables[0][(high >> 24) as usize];
+    }
+    for &b in remainder {
+        crc = (crc >> 8) ^ tables[0][((crc ^ (b as u32)) & 0xFF) as usize];
+    }
+    crc ^ 0xFFFF_FFFFu32
+}
 
 pub fn compute_crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        let idx = ((crc ^ (b as u32)) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC32_TABLE[idx];
-    }
-    crc ^ 0xFFFF_FFFFu32
+    compute_crc32_with_tables(data, &CRC32_TABLES)
 }
 
 // -----------------------------------------------------------------------------
-// CRC32C (Castagnoli)
+// CRC32C (Castagnoli) — compile-time Slicing-by-8 tables
 // -----------------------------------------------------------------------------
-const fn make_crc32c_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
-    let mut i = 0;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut j = 0;
-        while j < 8 {
-            if (crc & 1) != 0 {
-                crc = (crc >> 1) ^ 0x82F6_3B78;
-            } else {
-                crc >>= 1;
-            }
-            j += 1;
-        }
-        table[i] = crc;
-        i += 1;
-    }
-    table
-}
-
-const CRC32C_TABLE: [u32; 256] = make_crc32c_table();
+const CRC32C_TABLES: [[u32; 256]; 8] = make_crc32_tables(0x82F6_3B78);
 
 pub fn compute_crc32c(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        let idx = ((crc ^ (b as u32)) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC32C_TABLE[idx];
-    }
-    crc ^ 0xFFFF_FFFFu32
+    compute_crc32_with_tables(data, &CRC32C_TABLES)
 }
 
 // -----------------------------------------------------------------------------
-// CRC-64/NVME (AWS CRT "CRC64NVME", NVM Express CRC-64)
+// CRC-64/NVME (AWS CRT "CRC64NVME", NVM Express CRC-64) — Slicing-by-8
 // -----------------------------------------------------------------------------
 // Reflected polynomial 0x9A6C9329AC4BC9B5 (normal form 0xAD93D23594C93659),
 // init/xorout all-ones, as implemented by the AWS CLI/SDK default integrity
 // uploads. Check value for b"123456789" is 0xAE8B14860A799888 (matches the
 // AWS CRT reference implementation `aws_checksums_crc64nvme`).
-const fn make_crc64nvme_table() -> [u64; 256] {
+const fn make_crc64nvme_tables() -> [[u64; 256]; 8] {
     const REFLECTED_POLY: u64 = 0x9A6C_9329_AC4B_C9B5;
-    let mut table = [0u64; 256];
+    let mut tables = [[0u64; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut crc = i as u64;
@@ -153,97 +155,121 @@ const fn make_crc64nvme_table() -> [u64; 256] {
             }
             j += 1;
         }
-        table[i] = crc;
+        tables[0][i] = crc;
         i += 1;
     }
-    table
+    let mut t = 1;
+    while t < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let prev = tables[t - 1][i];
+            tables[t][i] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
+            i += 1;
+        }
+        t += 1;
+    }
+    tables
 }
 
-const CRC64NVME_TABLE: [u64; 256] = make_crc64nvme_table();
+const CRC64NVME_TABLES: [[u64; 256]; 8] = make_crc64nvme_tables();
 
 pub fn compute_crc64nvme(data: &[u8]) -> u64 {
     let mut crc = 0xFFFF_FFFF_FFFF_FFFFu64;
-    for &b in data {
-        let idx = ((crc ^ (b as u64)) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC64NVME_TABLE[idx];
+    let (chunks, remainder) = data.as_chunks::<8>();
+    for chunk in chunks {
+        let word = crc ^ u64::from_le_bytes(*chunk);
+        crc = CRC64NVME_TABLES[7][(word & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[6][((word >> 8) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[5][((word >> 16) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[4][((word >> 24) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[3][((word >> 32) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[2][((word >> 40) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[1][((word >> 48) & 0xFF) as usize]
+            ^ CRC64NVME_TABLES[0][(word >> 56) as usize];
+    }
+    for &b in remainder {
+        crc = (crc >> 8) ^ CRC64NVME_TABLES[0][((crc ^ (b as u64)) & 0xFF) as usize];
     }
     crc ^ 0xFFFF_FFFF_FFFF_FFFF
 }
 
 // -----------------------------------------------------------------------------
-// SHA-1 (RFC 3174)
+// SHA-1 (RFC 3174) — zero-allocation streaming block compression
 // -----------------------------------------------------------------------------
-#[allow(unknown_lints)]
-#[allow(clippy::chunks_exact_to_as_chunks)]
+#[inline]
+fn compress_sha1_block(state: &mut [u32; 5], block: &[u8; 64]) {
+    let mut w = [0u32; 80];
+    let (words, _) = block.as_chunks::<4>();
+    for (slot, word) in w[..16].iter_mut().zip(words) {
+        *slot = u32::from_be_bytes(*word);
+    }
+    for i in 16..80 {
+        w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+    }
+
+    let [mut a, mut b, mut c, mut d, mut e] = *state;
+
+    for (i, &item) in w.iter().enumerate() {
+        let (f, k) = match i {
+            0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
+            20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
+            40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDCu32),
+            _ => (b ^ c ^ d, 0xCA62_C1D6u32),
+        };
+
+        let temp = a
+            .rotate_left(5)
+            .wrapping_add(f)
+            .wrapping_add(e)
+            .wrapping_add(k)
+            .wrapping_add(item);
+        e = d;
+        d = c;
+        c = b.rotate_left(30);
+        b = a;
+        a = temp;
+    }
+
+    state[0] = state[0].wrapping_add(a);
+    state[1] = state[1].wrapping_add(b);
+    state[2] = state[2].wrapping_add(c);
+    state[3] = state[3].wrapping_add(d);
+    state[4] = state[4].wrapping_add(e);
+}
+
 pub fn compute_sha1(data: &[u8]) -> [u8; 20] {
-    let mut h0 = 0x6745_2301u32;
-    let mut h1 = 0xEFCD_AB89u32;
-    let mut h2 = 0x98BA_DCFEu32;
-    let mut h3 = 0x1032_5476u32;
-    let mut h4 = 0xC3D2_E1F0u32;
+    let mut state = [
+        0x6745_2301u32,
+        0xEFCD_AB89u32,
+        0x98BA_DCFEu32,
+        0x1032_5476u32,
+        0xC3D2_E1F0u32,
+    ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
-
-    // Buffer with padding
-    let mut msg = Vec::with_capacity(data.len() + 64);
-    msg.extend_from_slice(data);
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0x00);
+    let (blocks, remainder) = data.as_chunks::<64>();
+    for block in blocks {
+        compress_sha1_block(&mut state, block);
     }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    let chunk_size = 64;
-    for chunk in msg.chunks_exact(chunk_size) {
-        let mut w = [0u32; 80];
-        let word_size = 4;
-        for (slot, block) in w[..16].iter_mut().zip(chunk.chunks_exact(word_size)) {
-            *slot = u32::from_be_bytes([block[0], block[1], block[2], block[3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
+    // Pad the final 1 or 2 blocks on the stack with zero heap allocations.
+    let mut tail = [0u8; 128];
+    let rem_len = remainder.len();
+    tail[..rem_len].copy_from_slice(remainder);
+    tail[rem_len] = 0x80;
+    let total_tail = if rem_len < 56 { 64 } else { 128 };
+    tail[total_tail - 8..total_tail].copy_from_slice(&bit_len.to_be_bytes());
 
-        let mut a = h0;
-        let mut b = h1;
-        let mut c = h2;
-        let mut d = h3;
-        let mut e = h4;
-
-        for (i, &item) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDCu32),
-                _ => (b ^ c ^ d, 0xCA62_C1D6u32),
-            };
-
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(item);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-
-        h0 = h0.wrapping_add(a);
-        h1 = h1.wrapping_add(b);
-        h2 = h2.wrapping_add(c);
-        h3 = h3.wrapping_add(d);
-        h4 = h4.wrapping_add(e);
+    let (tail_blocks, _) = tail[..total_tail].as_chunks::<64>();
+    for block in tail_blocks {
+        compress_sha1_block(&mut state, block);
     }
 
     let mut out = [0u8; 20];
-    out[0..4].copy_from_slice(&h0.to_be_bytes());
-    out[4..8].copy_from_slice(&h1.to_be_bytes());
-    out[8..12].copy_from_slice(&h2.to_be_bytes());
-    out[12..16].copy_from_slice(&h3.to_be_bytes());
-    out[16..20].copy_from_slice(&h4.to_be_bytes());
+    let (out_words, _) = out.as_chunks_mut::<4>();
+    for (dst, &word) in out_words.iter_mut().zip(&state) {
+        *dst = word.to_be_bytes();
+    }
     out
 }
 
@@ -367,6 +393,38 @@ mod tests {
             hex::encode(digest),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
+        // Test boundary lengths around 55/56/64/128 bytes (1-block vs 2-block padding)
+        assert_eq!(
+            hex::encode(compute_sha1(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            )),
+            "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+        );
+        assert_eq!(
+            hex::encode(compute_sha1(b"")),
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        );
+    }
+
+    #[test]
+    fn test_slicing_by_8_matches_bytewise_all_lengths() {
+        let buf: Vec<u8> = (0u8..=129)
+            .map(|i| i.wrapping_mul(37).wrapping_add(13))
+            .collect();
+        for len in 0..=buf.len() {
+            let slice = &buf[..len];
+            let mut ref32 = 0xFFFF_FFFFu32;
+            let mut ref32c = 0xFFFF_FFFFu32;
+            let mut ref64 = 0xFFFF_FFFF_FFFF_FFFFu64;
+            for &b in slice {
+                ref32 = (ref32 >> 8) ^ CRC32_TABLES[0][((ref32 ^ b as u32) & 0xFF) as usize];
+                ref32c = (ref32c >> 8) ^ CRC32C_TABLES[0][((ref32c ^ b as u32) & 0xFF) as usize];
+                ref64 = (ref64 >> 8) ^ CRC64NVME_TABLES[0][((ref64 ^ b as u64) & 0xFF) as usize];
+            }
+            assert_eq!(compute_crc32(slice), ref32 ^ 0xFFFF_FFFFu32);
+            assert_eq!(compute_crc32c(slice), ref32c ^ 0xFFFF_FFFFu32);
+            assert_eq!(compute_crc64nvme(slice), ref64 ^ 0xFFFF_FFFF_FFFF_FFFFu64);
+        }
     }
 
     #[test]

@@ -21,147 +21,49 @@ impl Dispatcher {
             return AwsService::Internal;
         }
 
-        // 2. Check x-amz-target header
+        // 2. Check x-amz-target header (O(1) match on target prefix before '.')
         if let Some(target) = headers.get("x-amz-target").and_then(|v| v.to_str().ok()) {
-            if target.starts_with("AmazonSQS") || target.starts_with("AmazonSQS.") {
-                return AwsService::Sqs;
-            }
-            if target.starts_with("AmazonSNS") || target.starts_with("AmazonSNS.") {
-                return AwsService::Sns;
-            }
-            if target.starts_with("AWSEvents")
-                || target.starts_with("AmazonEventBridge")
-                || target.starts_with("EventBridge")
-            {
-                return AwsService::EventBridge;
-            }
-            if target.starts_with("AmazonSSM") || target.starts_with("AmazonSSM.") {
-                return AwsService::Ssm;
-            }
-            if target.starts_with("secretsmanager") || target.starts_with("secretsmanager.") {
-                return AwsService::SecretsManager;
-            }
-            if target.starts_with("AWSSecurityTokenServiceV20110615")
-                || target.starts_with("STS")
-                || target.starts_with("STS.")
-            {
-                return AwsService::Sts;
-            }
-            if target.starts_with("DynamoDB_20120810")
-                || target.starts_with("DynamoDB")
-                || target.starts_with("DynamoDB.")
-            {
-                return AwsService::DynamoDb;
-            }
-            if target.starts_with("TrentService")
-                || target.starts_with("TrentService.")
-                || target.starts_with("KMS")
-                || target.starts_with("KMS.")
-            {
-                return AwsService::Kms;
-            }
-            if target.starts_with("Logs_20140328")
-                || target.starts_with("Logs")
-                || target.starts_with("Logs.")
-            {
-                return AwsService::Logs;
-            }
-            if target.starts_with("AWSIdentityManagement")
-                || target.starts_with("IAM")
-                || target.starts_with("IAM.")
-            {
-                return AwsService::Iam;
-            }
-            if target.starts_with("Kinesis_20131202")
-                || target.starts_with("Kinesis")
-                || target.starts_with("Kinesis.")
-            {
-                return AwsService::Kinesis;
-            }
-            if target.starts_with("DynamoDBStreams_20120810")
-                || target.starts_with("DynamoDBStreams")
-                || target.starts_with("DynamoDBStreams.")
-            {
-                return AwsService::DynamoDbStreams;
-            }
-            if target.starts_with("GraniteServiceVersion20100801")
-                || target.starts_with("CloudWatch_20100801")
-                || target.starts_with("CloudWatch")
-                || target.starts_with("CloudWatch.")
-            {
-                return AwsService::CloudWatch;
-            }
-            if target.starts_with("SimpleEmailService")
-                || target.starts_with("SES")
-                || target.starts_with("SES.")
-            {
-                return AwsService::Ses;
-            }
-            if target.starts_with("AWSLambda")
-                || target.starts_with("Lambda")
-                || target.starts_with("Lambda.")
-            {
-                return AwsService::Lambda;
-            }
-            if target.starts_with("AWSCognitoIdentityProviderService")
-                || target.starts_with("AWSCognitoIdentityProviderService.")
-                || target.starts_with("Cognito")
-                || target.starts_with("Cognito.")
-            {
-                return AwsService::Cognito;
-            }
-            if target.starts_with("AWSStepFunctions")
-                || target.starts_with("AWSStepFunctions.")
-                || target.starts_with("StepFunctions")
-                || target.starts_with("StepFunctions.")
-            {
-                return AwsService::StepFunctions;
-            }
-            if target.starts_with("AmazonEC2ContainerRegistry_V20150921")
-                || target.starts_with("AmazonEC2ContainerRegistry_V20150921.")
-                || target.starts_with("ECR")
-                || target.starts_with("ECR.")
-            {
-                return AwsService::Ecr;
-            }
-            if target.starts_with("AmazonEC2ContainerServiceV20141113")
-                || target.starts_with("AmazonEC2ContainerServiceV20141113.")
-                || target.starts_with("ECS")
-                || target.starts_with("ECS.")
-            {
-                return AwsService::Ecs;
-            }
-            if target.starts_with("AmazonAthena")
-                || target.starts_with("AmazonAthena.")
-                || target.starts_with("Athena")
-                || target.starts_with("Athena.")
-            {
-                return AwsService::Athena;
-            }
-            if target.starts_with("AmazonBedrockControlPlaneService")
-                || target.starts_with("Bedrock")
-            {
-                return AwsService::Bedrock;
-            }
-            if target.starts_with("CertificateManager") || target.starts_with("ACM") {
-                return AwsService::Acm;
-            }
-            if target.starts_with("AWSWAF_20190729") || target.starts_with("WAF") {
-                return AwsService::WafV2;
-            }
-            if target.starts_with("AWSOrganizationsV20161128")
-                || target.starts_with("Organizations")
-            {
-                return AwsService::Organizations;
-            }
-            if target.starts_with("Pipes") || target.starts_with("pipes") {
-                return AwsService::Pipes;
-            }
-            if target.starts_with("Kafka") || target.starts_with("kafka") {
-                return AwsService::Msk;
-            }
-            if target.starts_with("AppSync") || target.starts_with("appsync") {
-                return AwsService::AppSync;
+            let prefix = target.split('.').next().unwrap_or(target);
+            match prefix {
+                "AmazonSQS" => return AwsService::Sqs,
+                "AmazonSNS" => return AwsService::Sns,
+                "AWSEvents" | "AmazonEventBridge" | "EventBridge" => {
+                    return AwsService::EventBridge
+                }
+                "AmazonSSM" => return AwsService::Ssm,
+                "secretsmanager" => return AwsService::SecretsManager,
+                "AWSSecurityTokenServiceV20110615" | "STS" => return AwsService::Sts,
+                "DynamoDB_20120810" | "DynamoDB" => return AwsService::DynamoDb,
+                "TrentService" | "KMS" => return AwsService::Kms,
+                "Logs_20140328" | "Logs" => return AwsService::Logs,
+                "AWSIdentityManagement" | "IAM" => return AwsService::Iam,
+                "Kinesis_20131202" | "Kinesis" => return AwsService::Kinesis,
+                "DynamoDBStreams_20120810" | "DynamoDBStreams" => {
+                    return AwsService::DynamoDbStreams
+                }
+                "GraniteServiceVersion20100801" | "CloudWatch_20100801" | "CloudWatch" => {
+                    return AwsService::CloudWatch
+                }
+                "SimpleEmailService" | "SES" => return AwsService::Ses,
+                "AWSLambda" | "Lambda" => return AwsService::Lambda,
+                "AWSCognitoIdentityProviderService" | "Cognito" => return AwsService::Cognito,
+                "AWSStepFunctions" | "StepFunctions" => return AwsService::StepFunctions,
+                "AmazonEC2ContainerRegistry_V20150921" | "ECR" => return AwsService::Ecr,
+                "AmazonEC2ContainerServiceV20141113" | "ECS" => return AwsService::Ecs,
+                "AmazonAthena" | "Athena" => return AwsService::Athena,
+                "AmazonBedrockControlPlaneService" | "Bedrock" => return AwsService::Bedrock,
+                "CertificateManager" | "ACM" => return AwsService::Acm,
+                "AWSWAF_20190729" | "WAF" => return AwsService::WafV2,
+                "AWSOrganizationsV20161128" | "Organizations" => return AwsService::Organizations,
+                "Pipes" | "pipes" => return AwsService::Pipes,
+                "Kafka" | "kafka" => return AwsService::Msk,
+                "AppSync" | "appsync" => return AwsService::AppSync,
+                _ => {
+                    // Fallback prefix checks for versioned/suffixed target names
+                    if let Some(svc) = classify_target_prefix(prefix) {
+                        return svc;
+                    }
+                }
             }
         }
 
@@ -310,119 +212,55 @@ impl Dispatcher {
             return AwsService::Route53;
         }
 
-        let segments: Vec<&str> = path
-            .trim_matches('/')
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .collect();
-        if !segments.is_empty() {
-            let first = segments[0];
+        let mut segments = path.trim_matches('/').split('/').filter(|s| !s.is_empty());
+        if let Some(first) = segments.next() {
+            let has_second = segments.next().is_some();
             // 10-hex digit API Gateway ID e.g. /{api_id}/{stage}/...
-            if segments.len() >= 2
-                && first.len() == 10
-                && first.chars().all(|c| c.is_ascii_hexdigit())
-            {
+            if has_second && first.len() == 10 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return AwsService::ApiGateway;
             }
             // 12-digit AWS account number for SQS queue URL
-            if first.len() == 12 && first.chars().all(|c| c.is_ascii_digit()) {
+            if first.len() == 12 && first.bytes().all(|b| b.is_ascii_digit()) {
                 return AwsService::Sqs;
             }
-            if first == "queue" || first == "queues" {
-                return AwsService::Sqs;
-            }
-            if first == "sns" || first == "topics" {
-                return AwsService::Sns;
-            }
-            if first == "events" || first == "eventbridge" {
-                return AwsService::EventBridge;
-            }
-            if first == "ssm" {
-                return AwsService::Ssm;
-            }
-            if first == "secretsmanager" {
-                return AwsService::SecretsManager;
-            }
-            if first == "sts" {
-                return AwsService::Sts;
-            }
-            if first == "dynamodb" {
-                return AwsService::DynamoDb;
-            }
-            if first == "ses" {
-                return AwsService::Ses;
-            }
-            if first == "kinesis" {
-                return AwsService::Kinesis;
-            }
-            if first == "lambda" {
-                return AwsService::Lambda;
-            }
-            if first == "cloudwatch" || first == "monitoring" {
-                return AwsService::CloudWatch;
-            }
-            if first == "cognito" || first == "cognito-idp" {
-                return AwsService::Cognito;
-            }
-            if first == "route53" {
-                return AwsService::Route53;
-            }
-            if first == "states" || first == "stepfunctions" {
-                return AwsService::StepFunctions;
-            }
-            if first == "cloudformation" {
-                return AwsService::CloudFormation;
-            }
-            if first == "ecr" {
-                return AwsService::Ecr;
-            }
-            if first == "ecs" {
-                return AwsService::Ecs;
-            }
-            if first == "ec2" {
-                return AwsService::Ec2;
-            }
-            if first == "elasticloadbalancing" || first == "elbv2" || first == "elb" {
-                return AwsService::Elbv2;
-            }
-            if first == "foundation-models" || first == "model" || first == "bedrock" {
-                return AwsService::Bedrock;
-            }
-            if first == "opensearch"
-                || (first == "2021-01-01" && path.contains("/opensearch/"))
-                || (first == "2015-01-01" && path.contains("/es/"))
-            {
-                return AwsService::OpenSearch;
-            }
-            if first == "athena" {
-                return AwsService::Athena;
-            }
-            if first == "rds" {
-                return AwsService::Rds;
-            }
-            if first == "elasticache" {
-                return AwsService::ElastiCache;
-            }
-            if first == "redshift" {
-                return AwsService::Redshift;
-            }
-            if first == "acm" {
-                return AwsService::Acm;
-            }
-            if first == "wafv2" || first == "waf" {
-                return AwsService::WafV2;
-            }
-            if first == "organizations" {
-                return AwsService::Organizations;
-            }
-            if (first == "v1" && path.starts_with("/v1/pipes")) || first == "pipes" {
-                return AwsService::Pipes;
-            }
-            if (first == "v1" && path.starts_with("/v1/clusters")) || first == "kafka" {
-                return AwsService::Msk;
-            }
-            if (first == "v1" && path.starts_with("/v1/apis")) || first == "appsync" {
-                return AwsService::AppSync;
+            match first {
+                "queue" | "queues" => return AwsService::Sqs,
+                "sns" | "topics" => return AwsService::Sns,
+                "events" | "eventbridge" => return AwsService::EventBridge,
+                "ssm" => return AwsService::Ssm,
+                "secretsmanager" => return AwsService::SecretsManager,
+                "sts" => return AwsService::Sts,
+                "dynamodb" => return AwsService::DynamoDb,
+                "ses" => return AwsService::Ses,
+                "kinesis" => return AwsService::Kinesis,
+                "lambda" => return AwsService::Lambda,
+                "cloudwatch" | "monitoring" => return AwsService::CloudWatch,
+                "cognito" | "cognito-idp" => return AwsService::Cognito,
+                "route53" => return AwsService::Route53,
+                "states" | "stepfunctions" => return AwsService::StepFunctions,
+                "cloudformation" => return AwsService::CloudFormation,
+                "ecr" => return AwsService::Ecr,
+                "ecs" => return AwsService::Ecs,
+                "ec2" => return AwsService::Ec2,
+                "elasticloadbalancing" | "elbv2" | "elb" => return AwsService::Elbv2,
+                "foundation-models" | "model" | "bedrock" => return AwsService::Bedrock,
+                "opensearch" => return AwsService::OpenSearch,
+                "2021-01-01" if path.contains("/opensearch/") => return AwsService::OpenSearch,
+                "2015-01-01" if path.contains("/es/") => return AwsService::OpenSearch,
+                "athena" => return AwsService::Athena,
+                "rds" => return AwsService::Rds,
+                "elasticache" => return AwsService::ElastiCache,
+                "redshift" => return AwsService::Redshift,
+                "acm" => return AwsService::Acm,
+                "wafv2" | "waf" => return AwsService::WafV2,
+                "organizations" => return AwsService::Organizations,
+                "pipes" => return AwsService::Pipes,
+                "kafka" => return AwsService::Msk,
+                "appsync" => return AwsService::AppSync,
+                "v1" if path.starts_with("/v1/pipes") => return AwsService::Pipes,
+                "v1" if path.starts_with("/v1/clusters") => return AwsService::Msk,
+                "v1" if path.starts_with("/v1/apis") => return AwsService::AppSync,
+                _ => {}
             }
         }
 
@@ -527,14 +365,107 @@ impl Dispatcher {
     }
 }
 
+#[cold]
+fn classify_target_prefix(prefix: &str) -> Option<AwsService> {
+    if prefix.starts_with("AmazonSQS") {
+        return Some(AwsService::Sqs);
+    }
+    if prefix.starts_with("AmazonSNS") {
+        return Some(AwsService::Sns);
+    }
+    if prefix.starts_with("AWSEvents")
+        || prefix.starts_with("AmazonEventBridge")
+        || prefix.starts_with("EventBridge")
+    {
+        return Some(AwsService::EventBridge);
+    }
+    if prefix.starts_with("AmazonSSM") {
+        return Some(AwsService::Ssm);
+    }
+    if prefix.starts_with("secretsmanager") {
+        return Some(AwsService::SecretsManager);
+    }
+    if prefix.starts_with("AWSSecurityTokenServiceV20110615") || prefix.starts_with("STS") {
+        return Some(AwsService::Sts);
+    }
+    if prefix.starts_with("DynamoDBStreams") {
+        return Some(AwsService::DynamoDbStreams);
+    }
+    if prefix.starts_with("DynamoDB") {
+        return Some(AwsService::DynamoDb);
+    }
+    if prefix.starts_with("TrentService") || prefix.starts_with("KMS") {
+        return Some(AwsService::Kms);
+    }
+    if prefix.starts_with("Logs") {
+        return Some(AwsService::Logs);
+    }
+    if prefix.starts_with("AWSIdentityManagement") || prefix.starts_with("IAM") {
+        return Some(AwsService::Iam);
+    }
+    if prefix.starts_with("Kinesis") {
+        return Some(AwsService::Kinesis);
+    }
+    if prefix.starts_with("GraniteServiceVersion20100801") || prefix.starts_with("CloudWatch") {
+        return Some(AwsService::CloudWatch);
+    }
+    if prefix.starts_with("SimpleEmailService") || prefix.starts_with("SES") {
+        return Some(AwsService::Ses);
+    }
+    if prefix.starts_with("AWSLambda") || prefix.starts_with("Lambda") {
+        return Some(AwsService::Lambda);
+    }
+    if prefix.starts_with("AWSCognitoIdentityProviderService") || prefix.starts_with("Cognito") {
+        return Some(AwsService::Cognito);
+    }
+    if prefix.starts_with("AWSStepFunctions") || prefix.starts_with("StepFunctions") {
+        return Some(AwsService::StepFunctions);
+    }
+    if prefix.starts_with("AmazonEC2ContainerRegistry_V20150921") || prefix.starts_with("ECR") {
+        return Some(AwsService::Ecr);
+    }
+    if prefix.starts_with("AmazonEC2ContainerServiceV20141113") || prefix.starts_with("ECS") {
+        return Some(AwsService::Ecs);
+    }
+    if prefix.starts_with("AmazonAthena") || prefix.starts_with("Athena") {
+        return Some(AwsService::Athena);
+    }
+    if prefix.starts_with("AmazonBedrockControlPlaneService") || prefix.starts_with("Bedrock") {
+        return Some(AwsService::Bedrock);
+    }
+    if prefix.starts_with("CertificateManager") || prefix.starts_with("ACM") {
+        return Some(AwsService::Acm);
+    }
+    if prefix.starts_with("AWSWAF_20190729") || prefix.starts_with("WAF") {
+        return Some(AwsService::WafV2);
+    }
+    if prefix.starts_with("AWSOrganizationsV20161128") || prefix.starts_with("Organizations") {
+        return Some(AwsService::Organizations);
+    }
+    if prefix.starts_with("Pipes") || prefix.starts_with("pipes") {
+        return Some(AwsService::Pipes);
+    }
+    if prefix.starts_with("Kafka") || prefix.starts_with("kafka") {
+        return Some(AwsService::Msk);
+    }
+    if prefix.starts_with("AppSync") || prefix.starts_with("appsync") {
+        return Some(AwsService::AppSync);
+    }
+    None
+}
+
+#[inline]
 fn extract_service_from_auth(auth: &str) -> Option<&str> {
     // AWS4-HMAC-SHA256 Credential=AKIA.../20260830/us-east-1/s3/aws4_request
-    if let Some(cred_start) = auth.find("Credential=") {
-        let cred = &auth[cred_start + 11..];
-        let cred_val = cred.split(',').next()?.trim();
-        let parts: Vec<&str> = cred_val.split('/').collect();
-        if parts.len() >= 5 && parts[parts.len() - 1] == "aws4_request" {
-            return Some(parts[parts.len() - 2]);
+    let cred_start = auth.find("Credential=")?;
+    let cred = &auth[cred_start + 11..];
+    let cred_val = cred.split(',').next()?.trim();
+    let mut rev = cred_val.rsplit('/');
+    if rev.next() == Some("aws4_request") {
+        let service = rev.next()?;
+        // Verify there are at least 5 slash-separated segments total (3 more remaining)
+        if rev.nth(2).is_some() {
+            return Some(service);
         }
     }
     None

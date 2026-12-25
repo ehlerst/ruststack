@@ -323,9 +323,6 @@ async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
 
 async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
-    let method = parts.method.clone();
-    let uri = parts.uri.clone();
-    let headers = parts.headers.clone();
 
     let body_bytes = match body.collect().await {
         Ok(collected) => collected.to_bytes(),
@@ -338,15 +335,16 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
     };
 
     // Browser auto-detection on root path
-    if (uri.path() == "/" || uri.path() == "")
-        && method == axum::http::Method::GET
-        && headers
+    if (parts.uri.path() == "/" || parts.uri.path().is_empty())
+        && parts.method == axum::http::Method::GET
+        && parts
+            .headers
             .get("accept")
             .and_then(|a| a.to_str().ok())
             .unwrap_or("")
             .contains("text/html")
-        && !headers.contains_key("authorization")
-        && !headers.contains_key("x-amz-date")
+        && !parts.headers.contains_key("authorization")
+        && !parts.headers.contains_key("x-amz-date")
     {
         return Response::builder()
             .status(StatusCode::OK)
@@ -356,118 +354,156 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
     }
 
     // Check service classification with body peek for Form Query actions
-    let service = Dispatcher::classify_request(&method, &uri, &headers, Some(&body_bytes));
+    let service =
+        Dispatcher::classify_request(&parts.method, &parts.uri, &parts.headers, Some(&body_bytes));
 
-    // Determine action for chaos rule matching
-    let action_opt: Option<String> = if let Some(target) = headers.get("x-amz-target") {
-        if let Ok(target_str) = target.to_str() {
+    // Only parse action and evaluate chaos rules when chaos rules are actually active
+    if state.chaos_engine.has_active_rules() {
+        let action_opt: Option<std::borrow::Cow<'_, str>> = if let Some(target_str) = parts
+            .headers
+            .get("x-amz-target")
+            .and_then(|t| t.to_str().ok())
+        {
             if let Some(pos) = target_str.rfind('.') {
-                Some(target_str[pos + 1..].to_string())
+                Some(std::borrow::Cow::Borrowed(&target_str[pos + 1..]))
             } else {
-                Some(target_str.to_string())
+                Some(std::borrow::Cow::Borrowed(target_str))
             }
-        } else {
-            None
-        }
-    } else if let Some(query) = uri.query() {
-        form_urlencoded::parse(query.as_bytes())
-            .find(|(k, _)| k.eq_ignore_ascii_case("Action"))
-            .map(|(_, v)| v.into_owned())
-    } else if let Some(content_type) = headers.get("content-type") {
-        if content_type
-            .to_str()
+        } else if let Some(query) = parts.uri.query() {
+            form_urlencoded::parse(query.as_bytes())
+                .find(|(k, _)| k.eq_ignore_ascii_case("Action"))
+                .map(|(_, v)| v)
+        } else if parts
+            .headers
+            .get("content-type")
+            .and_then(|ct| ct.to_str().ok())
             .unwrap_or("")
             .starts_with("application/x-www-form-urlencoded")
         {
             form_urlencoded::parse(&body_bytes)
                 .find(|(k, _)| k.eq_ignore_ascii_case("Action"))
-                .map(|(_, v)| v.into_owned())
+                .map(|(_, v)| v)
         } else {
             None
-        }
-    } else {
-        None
-    };
+        };
 
-    // Evaluate chaos rules
-    let decision = state
-        .chaos_engine
-        .evaluate(service, action_opt.as_deref(), uri.path());
+        let decision =
+            state
+                .chaos_engine
+                .evaluate(service, action_opt.as_deref(), parts.uri.path());
 
-    match decision {
-        ChaosDecision::PassThrough { latency_ms } => {
-            if let Some(ms) = latency_ms {
-                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        match decision {
+            ChaosDecision::PassThrough { latency_ms } => {
+                if let Some(ms) = latency_ms {
+                    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                }
             }
-        }
-        ChaosDecision::InjectError {
-            status,
-            code,
-            message,
-            latency_ms,
-        } => {
-            if let Some(ms) = latency_ms {
-                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-            }
-            let request_id = uuid::Uuid::new_v4().to_string();
-            return ChaosEngine::format_error_response(
-                service,
+            ChaosDecision::InjectError {
                 status,
-                &code,
-                &message,
-                &request_id,
-            );
+                code,
+                message,
+                latency_ms,
+            } => {
+                if let Some(ms) = latency_ms {
+                    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                }
+                let request_id = uuid::Uuid::new_v4().to_string();
+                return ChaosEngine::format_error_response(
+                    service,
+                    status,
+                    &code,
+                    &message,
+                    &request_id,
+                );
+            }
         }
     }
 
-    let reconstructed_req = Request::from_parts(parts, Body::from(body_bytes.clone()));
-
     match service {
-        AwsService::S3 => handle_s3_request(state.s3_storage.clone(), reconstructed_req).await,
-        AwsService::Sqs => handle_sqs_request(state.sqs_engine.clone(), reconstructed_req).await,
-        AwsService::Sns => handle_sns_request(state.sns_engine.clone(), reconstructed_req).await,
+        AwsService::S3 => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_s3_request(state.s3_storage.clone(), req).await
+        }
+        AwsService::Sqs => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_sqs_request(state.sqs_engine.clone(), req).await
+        }
+        AwsService::Sns => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_sns_request(state.sns_engine.clone(), req).await
+        }
         AwsService::EventBridge => {
-            handle_eventbridge_request(state.eventbridge_engine.clone(), reconstructed_req).await
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_eventbridge_request(state.eventbridge_engine.clone(), req).await
         }
-        AwsService::Ssm => handle_ssm_request(state.ssm_engine.clone(), reconstructed_req).await,
+        AwsService::Ssm => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_ssm_request(state.ssm_engine.clone(), req).await
+        }
         AwsService::SecretsManager => {
-            handle_secretsmanager_request(state.secretsmanager_engine.clone(), reconstructed_req)
-                .await
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_secretsmanager_request(state.secretsmanager_engine.clone(), req).await
         }
-        AwsService::Sts => handle_sts_request(state.sts_engine.clone(), reconstructed_req).await,
-        AwsService::DynamoDb => {
-            handle_dynamodb_request(state.dynamodb_engine.clone(), reconstructed_req).await
+        AwsService::Sts => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_sts_request(state.sts_engine.clone(), req).await
+        }
+        AwsService::DynamoDb | AwsService::DynamoDbStreams => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_dynamodb_request(state.dynamodb_engine.clone(), req).await
         }
         AwsService::Kms => {
-            handle_kms_request(State((*state.kms_state).clone()), headers, body_bytes).await
+            handle_kms_request(State((*state.kms_state).clone()), parts.headers, body_bytes).await
         }
         AwsService::Logs => {
-            handle_logs_request(State((*state.logs_state).clone()), headers, body_bytes).await
+            handle_logs_request(
+                State((*state.logs_state).clone()),
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Iam => {
-            handle_iam_request(State((*state.iam_state).clone()), uri, headers, body_bytes).await
+            handle_iam_request(
+                State((*state.iam_state).clone()),
+                parts.uri,
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::CloudWatch => {
             handle_cloudwatch_request(
                 State((*state.cloudwatch_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
         }
         AwsService::Ses => {
-            handle_ses_request(State((*state.ses_state).clone()), uri, headers, body_bytes).await
+            handle_ses_request(
+                State((*state.ses_state).clone()),
+                parts.uri,
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Kinesis => {
-            handle_kinesis_request(State((*state.kinesis_state).clone()), headers, body_bytes).await
+            handle_kinesis_request(
+                State((*state.kinesis_state).clone()),
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Lambda => {
             handle_lambda_request(
                 State((*state.lambda_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -475,8 +511,8 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Cognito => {
             handle_cognito_request(
                 State((*state.cognito_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -484,9 +520,9 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::ApiGateway => {
             handle_apigateway_request(
                 State((*state.apigateway_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -494,9 +530,9 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Route53 => {
             handle_route53_request(
                 State((*state.route53_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -504,7 +540,7 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::StepFunctions => {
             handle_stepfunctions_request(
                 State((*state.stepfunctions_state).clone()),
-                headers,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -512,26 +548,32 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::CloudFormation => {
             handle_cloudformation_request(
                 State((*state.cloudformation_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
         }
         AwsService::Ecr => {
-            handle_ecr_request(State((*state.ecr_state).clone()), headers, body_bytes).await
+            handle_ecr_request(State((*state.ecr_state).clone()), parts.headers, body_bytes).await
         }
         AwsService::Ecs => {
-            handle_ecs_request(State((*state.ecs_state).clone()), headers, body_bytes).await
+            handle_ecs_request(State((*state.ecs_state).clone()), parts.headers, body_bytes).await
         }
         AwsService::Ec2 => {
-            handle_ec2_request(State((*state.ec2_state).clone()), uri, headers, body_bytes).await
+            handle_ec2_request(
+                State((*state.ec2_state).clone()),
+                parts.uri,
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Elbv2 => {
             handle_elbv2_request(
                 State((*state.elbv2_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -539,9 +581,9 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Bedrock => {
             handle_bedrock_request(
                 State((*state.bedrock_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -549,24 +591,35 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::OpenSearch => {
             handle_opensearch_request(
                 State((*state.opensearch_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
         }
         AwsService::Athena => {
-            handle_athena_request(State((*state.athena_state).clone()), headers, body_bytes).await
+            handle_athena_request(
+                State((*state.athena_state).clone()),
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Rds => {
-            handle_rds_request(State((*state.rds_state).clone()), uri, headers, body_bytes).await
+            handle_rds_request(
+                State((*state.rds_state).clone()),
+                parts.uri,
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::ElastiCache => {
             handle_elasticache_request(
                 State((*state.elasticache_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -574,22 +627,27 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Redshift => {
             handle_redshift_request(
                 State((*state.redshift_state).clone()),
-                uri,
-                headers,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
         }
         AwsService::Acm => {
-            handle_acm_request(State((*state.acm_state).clone()), headers, body_bytes).await
+            handle_acm_request(State((*state.acm_state).clone()), parts.headers, body_bytes).await
         }
         AwsService::WafV2 => {
-            handle_wafv2_request(State((*state.wafv2_state).clone()), headers, body_bytes).await
+            handle_wafv2_request(
+                State((*state.wafv2_state).clone()),
+                parts.headers,
+                body_bytes,
+            )
+            .await
         }
         AwsService::Organizations => {
             handle_organizations_request(
                 State((*state.organizations_state).clone()),
-                headers,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -597,9 +655,9 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Pipes => {
             handle_pipes_request(
                 State((*state.pipes_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -607,9 +665,9 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::Msk => {
             handle_msk_request(
                 State((*state.msk_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
@@ -617,21 +675,21 @@ async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> R
         AwsService::AppSync => {
             handle_appsync_request(
                 State((*state.appsync_state).clone()),
-                method,
-                uri,
-                headers,
+                parts.method,
+                parts.uri,
+                parts.headers,
                 body_bytes,
             )
             .await
-        }
-        AwsService::DynamoDbStreams => {
-            handle_dynamodb_request(state.dynamodb_engine.clone(), reconstructed_req).await
         }
         AwsService::Internal => Response::builder()
             .status(StatusCode::OK)
             .header("content-type", "application/json")
             .body(Body::from(r#"{"status":"healthy","service":"ruststack"}"#))
             .unwrap(),
-        AwsService::Unknown => handle_s3_request(state.s3_storage.clone(), reconstructed_req).await,
+        AwsService::Unknown => {
+            let req = Request::from_parts(parts, Body::from(body_bytes));
+            handle_s3_request(state.s3_storage.clone(), req).await
+        }
     }
 }

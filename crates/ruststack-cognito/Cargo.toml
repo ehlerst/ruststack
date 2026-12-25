@@ -7,7 +7,6 @@ authors.workspace = true
 description = "High-performance Amazon Cognito IDP & User Pools engine for RustStack"
 
 [dependencies]
-ruststack-core = { workspace = true }
 tokio = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }

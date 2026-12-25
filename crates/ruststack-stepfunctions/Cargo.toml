@@ -10,8 +10,6 @@ description = "High-performance AWS Step Functions state machine execution engin
 ruststack-core = { workspace = true }
 ruststack-lambda = { path = "../ruststack-lambda" }
 ruststack-sqs = { path = "../ruststack-sqs" }
-ruststack-sns = { path = "../ruststack-sns" }
-ruststack-dynamodb = { path = "../ruststack-dynamodb" }
 tokio = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }

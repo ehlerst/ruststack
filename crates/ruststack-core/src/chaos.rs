@@ -40,6 +40,19 @@ fn default_true() -> bool {
     true
 }
 
+#[inline]
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
 #[derive(Debug)]
 struct InternalChaosRule {
     id: String,
@@ -116,6 +129,7 @@ pub enum ChaosDecision {
 #[derive(Debug)]
 pub struct ChaosEngine {
     enabled: AtomicBool,
+    has_rules: AtomicBool,
     rules: RwLock<Vec<Arc<InternalChaosRule>>>,
 }
 
@@ -129,12 +143,20 @@ impl ChaosEngine {
     pub fn new() -> Self {
         Self {
             enabled: AtomicBool::new(true),
+            has_rules: AtomicBool::new(false),
             rules: RwLock::new(Vec::new()),
         }
     }
 
+    #[inline]
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Lock-free fast-path check indicating whether chaos evaluation is needed.
+    #[inline]
+    pub fn has_active_rules(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed) && self.has_rules.load(Ordering::Relaxed)
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -148,6 +170,7 @@ impl ChaosEngine {
         let id = rule.id.clone();
         let internal = Arc::new(InternalChaosRule::from(&rule));
         self.rules.write().push(internal);
+        self.has_rules.store(true, Ordering::Release);
         id
     }
 
@@ -163,6 +186,9 @@ impl ChaosEngine {
         let mut rules = self.rules.write();
         if let Some(pos) = rules.iter().position(|r| r.id == id) {
             rules.remove(pos);
+            if rules.is_empty() {
+                self.has_rules.store(false, Ordering::Release);
+            }
             true
         } else {
             false
@@ -171,10 +197,11 @@ impl ChaosEngine {
 
     pub fn clear_rules(&self) {
         self.rules.write().clear();
+        self.has_rules.store(false, Ordering::Release);
     }
 
     pub fn evaluate(&self, service: AwsService, action: Option<&str>, path: &str) -> ChaosDecision {
-        if !self.is_enabled() {
+        if !self.has_active_rules() {
             return ChaosDecision::PassThrough { latency_ms: None };
         }
 
@@ -207,11 +234,11 @@ impl ChaosEngine {
                 }
             }
 
-            // Check action match
+            // Check action match (zero-allocation ASCII case-insensitive substring check)
             if let Some(ref target_act) = rule.action {
                 let matches_action = if let Some(req_act) = action {
-                    req_act.to_lowercase().contains(target_act)
-                        || target_act.contains(&req_act.to_lowercase())
+                    contains_ignore_ascii_case(req_act, target_act)
+                        || contains_ignore_ascii_case(target_act, req_act)
                 } else {
                     false
                 };
