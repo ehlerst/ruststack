@@ -334,6 +334,7 @@ impl InMemoryStorage {
         }
     }
 
+    #[optimize(speed)]
     fn calculate_etag(data: &[u8]) -> String {
         let mut hasher = Md5::new();
         hasher.update(data);
@@ -513,6 +514,7 @@ impl S3Storage for InMemoryStorage {
         Ok(())
     }
 
+    #[optimize(size)]
     fn create_bucket_with_config(
         &self,
         bucket: &str,
@@ -572,6 +574,7 @@ impl S3Storage for InMemoryStorage {
         Ok(())
     }
 
+    #[optimize(size)]
     fn create_session(
         &self,
         bucket: &str,
@@ -636,6 +639,7 @@ impl S3Storage for InMemoryStorage {
         Ok(list)
     }
 
+    #[optimize(speed)]
     #[allow(clippy::too_many_arguments)]
     fn put_object_with_checksums(
         &self,
@@ -766,6 +770,7 @@ impl S3Storage for InMemoryStorage {
         Ok(metadata)
     }
 
+    #[optimize(speed)]
     fn get_object(
         &self,
         bucket: &str,
@@ -805,6 +810,7 @@ impl S3Storage for InMemoryStorage {
         }
     }
 
+    #[optimize(speed)]
     fn head_object(&self, bucket: &str, key: &str) -> Result<ObjectMetadata, RustStackError> {
         let entry = self.buckets.get(bucket).ok_or_else(|| RustStackError::S3 {
             code: "NoSuchBucket".to_string(),
@@ -875,6 +881,7 @@ impl S3Storage for InMemoryStorage {
         Ok(res)
     }
 
+    #[optimize(speed)]
     fn list_objects_v2(
         &self,
         bucket: &str,

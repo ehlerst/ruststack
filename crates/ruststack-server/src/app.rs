@@ -97,6 +97,7 @@ use crate::state_api::{state_dump_handler, state_load_handler, state_reset_handl
 use crate::ui::serve_ui;
 
 /// Returns the list of AWS service names compiled into this binary.
+#[optimize(size)]
 #[allow(clippy::vec_init_then_push)]
 pub fn enabled_services() -> Vec<&'static str> {
     #[allow(unused_mut)]
@@ -179,6 +180,7 @@ pub fn enabled_services() -> Vec<&'static str> {
     services
 }
 
+#[optimize(size)]
 fn default_services_csv() -> String {
     enabled_services().join(",")
 }
@@ -589,6 +591,7 @@ async fn health_check() -> impl IntoResponse {
     )
 }
 
+#[optimize(size)]
 async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
     let mut features = serde_json::Map::new();
     #[cfg(feature = "s3")]
@@ -1058,6 +1061,7 @@ async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
+#[optimize(size)]
 #[allow(dead_code)]
 fn service_not_enabled_response(service: &str) -> Response<Body> {
     let payload = serde_json::json!({
@@ -1071,6 +1075,8 @@ fn service_not_enabled_response(service: &str) -> Response<Body> {
         .unwrap()
 }
 
+#[optimize(speed)]
+#[inline]
 async fn gateway_handler(State(state): State<AppState>, req: Request<Body>) -> Response<Body> {
     let (parts, body) = req.into_parts();
 

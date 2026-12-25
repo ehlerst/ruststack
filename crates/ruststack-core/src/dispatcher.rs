@@ -4,6 +4,7 @@ use http::{HeaderMap, Method, Uri};
 pub struct Dispatcher;
 
 impl Dispatcher {
+    #[optimize(speed)]
     pub fn classify_request(
         _method: &Method,
         uri: &Uri,

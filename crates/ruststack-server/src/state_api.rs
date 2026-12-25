@@ -88,6 +88,7 @@ pub struct RustStackStateSnapshot {
 }
 
 impl AppState {
+    #[optimize(size)]
     pub fn export_snapshot(&self) -> RustStackStateSnapshot {
         RustStackStateSnapshot {
             version: 1,
@@ -447,6 +448,7 @@ pub async fn state_dump_handler(
     }
 }
 
+#[optimize(size)]
 pub async fn state_load_handler(
     State(state): State<AppState>,
     req: Request<Body>,
