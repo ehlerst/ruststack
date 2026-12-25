@@ -19,7 +19,11 @@ Always protect these headline characteristics when making changes:
 
 ## 2. Toolchain & Cargo Configuration
 
-- **Rust Version**: **1.100.1** (LLVM 23.1.5), pinned in `rust-toolchain.toml`, declared as `rust-version = "1.100.1"` in `Cargo.toml`, and enforced across all GitHub Actions workflows (`dtolnay/rust-toolchain@1.100.1` and `houseabsolute/actions-rust-cross@v1` with `toolchain: "1.100.1"`).
+- **Rust Version**: **1.101.0**, pinned in `rust-toolchain.toml`, declared as `rust-version = "1.101.0"` in `Cargo.toml`, and enforced across all GitHub Actions workflows (`dtolnay/rust-toolchain@1.101.0` and `houseabsolute/actions-rust-cross@v1` with `toolchain: "1.101.0"`).
+- **Per-Function Optimizations & Hardware Intrinsics (Rust 1.101.0)**:
+  - Use `#[optimize(speed)]` on hot request-classification, S3 checksum/storage, DynamoDB, and SQS paths, and `#[optimize(size)]` on cold control-plane/CLI/info/error/state-dump handlers (`ruststack-server`).
+  - Use `#[inline]` on hot `async fn` entrypoints (`gateway_handler`, service handlers), which Rust 1.101.0 applies to the generated `poll` method.
+  - `ruststack-s3/src/checksum.rs` leverages Rust 1.101.0's `#[inline(always)]` + `#[target_feature]` support for hardware-accelerated SSE4.2 (`x86_64`) and ARMv8 CRC (`aarch64`) checksums with runtime feature detection and compile-time Slicing-by-8 fallback.
 - **Supply-Chain Cooldown**: `.cargo/config.toml` enables Cargo 1.100+'s `[registry] global-min-publish-age = "3 days"` (RFC 3923) so `cargo update` skips freshly published crate versions until they have aged 3 days on crates.io.
 - **Unused Dependency Lints**: Cargo 1.100+ enables `cargo::unused_dependencies`, `cargo::unused_workspace_dependencies`, and `cargo::unused_workspace_package_fields` by default. Keep all workspace and crate `Cargo.toml` manifests warning-free; do not add unused dependencies to leaf crates (especially `ruststack-core`, which unnecessarily serializes parallel crate compilation).
 - **Release Profile (`Cargo.toml`)**:
@@ -30,8 +34,9 @@ Always protect these headline characteristics when making changes:
   codegen-units = 1
   panic = "abort"
   strip = true
+  trim-paths = "all"
   ```
-  Full cross-crate LTO (`lto = "fat"`) with `codegen-units = 1` maximizes cross-crate inlining and dead-code elimination across all 39 workspace crates.
+  Full cross-crate LTO (`lto = "fat"`) with `codegen-units = 1` maximizes cross-crate inlining and dead-code elimination across all 39 workspace crates, while Cargo 1.101.0's `trim-paths = "all"` strips embedded absolute host paths for smaller, reproducible binaries.
 
 ---
 
@@ -40,7 +45,7 @@ Always protect these headline characteristics when making changes:
 ```
 .
 ├── Cargo.toml                         # Workspace root (39 crates) + shared dependency versions + release/bench profiles
-├── rust-toolchain.toml                # Pinned Rust 1.100.1 toolchain + rustfmt/clippy components
+├── rust-toolchain.toml                # Pinned Rust 1.101.0 toolchain + rustfmt/clippy components
 ├── .cargo/config.toml                 # Cargo 1.100+ registry min-publish-age cooldown config
 ├── Dockerfile                         # Minimal distroless image wrapping prebuilt musl binaries (docker-bin/${TARGETARCH}/ruststack)
 ├── crates/
@@ -121,7 +126,7 @@ cargo update
 
 ## 6. CI / GitHub Actions Workflows
 
-All Rust-building workflows are pinned to Rust **1.100.1**:
+All Rust-building workflows are pinned to Rust **1.101.0**:
 - `.github/workflows/ci.yml`: `cargo fmt --check`, `cargo clippy` (`RUSTFLAGS="-D warnings"`), `cargo test --workspace --all-targets --all-features`, plus Go and Rust Testcontainers suites against a locally built Docker image.
 - `.github/workflows/release.yml`: Runs tests, cross-compiles 6 targets (`x86_64`/`aarch64` Linux `gnu`+`musl`, `aarch64`/`x86_64` macOS), builds and pushes multi-arch Docker image `ehlers320/ruststack`, and creates a GitHub Release on `v*` tags.
 - `.github/workflows/benchmarks.yml`: Runs Criterion micro-benchmarks and `ruststack-benchmarks` across S3, SQS, SNS, EventBridge, SSM, SecretsManager, STS, and DynamoDB.
